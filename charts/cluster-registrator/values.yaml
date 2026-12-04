@@ -30,6 +30,19 @@ registrator:
     registry: ""
     repository: ""
 
+  # Annotations to add to the nirmata-cluster-registrator Job.
+  annotations: {}
+
+  # Restart policy of the registrator pod: "Never" or "OnFailure".
+  # With "Never" every retry runs in a new pod; with "OnFailure" the container is
+  # restarted in the same pod. Kubernetes does not allow changing the pod template
+  # of an existing Job, so set this when installing the chart.
+  restartPolicy: Never
+
+  # Number of retries before the Job is marked as failed. The default of 0 runs the
+  # registration once; raise it to retry a failed registration.
+  backoffLimit: 0
+
 hooks:
   image:
     registry: ""
