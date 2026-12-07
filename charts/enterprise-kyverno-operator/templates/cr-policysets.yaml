@@ -1,72 +1,97 @@
-{{ $polstr := include "enterprise-kyverno.enabledPolicysets" . }}
-{{ if and (contains "pod-security-restricted" $polstr) (not (contains "pod-security-baseline" $polstr)) }}
-  {{ $polstr = printf "%s,%s" "pod-security-baseline" $polstr }}
-{{ end }}
+{{- /*
+PolicySet CRs.
 
-{{ $chartRepoUsername := .Values.policies.chartRepoUsername }}
+Built-in policy sets are selected by name in policies.policySets (or the profile defaults). Each one has a
+ClusterPolicy variant (a Helm chart in https://nirmata.github.io/kyverno-policies) and most have a CEL variant
+(policies.kyverno.io ValidatingPolicy, built with Kustomize from a directory of policies.celPolicySets). The
+variant is chosen from policies.policyType and the detected Kyverno version: see _helpers/_policysets.tpl.
+Any other policy set, with a Helm or a Git source, can be added with policies.customPolicySets.
+*/ -}}
 
-{{ range $pol := $polstr | split "," }}
-
-{{- $psetName := "invalid" -}}
-{{- $psetType := "" -}}
-{{- $chartRepo := "" -}}
-{{- $chartName := "" -}}
-{{- $version := "" -}}
-
-{{- if eq $pol "k8s-best-practices" -}}
-  {{- $psetName = "k8s-best-practices" -}}
-  {{- $psetType = "helm" -}}
-  {{- $chartRepo = "https://nirmata.github.io/kyverno-policies" -}}
-  {{- $chartName = "kubernetes-best-practice-policies" -}}
-  {{- $version = "0.2.1" -}}
-{{- else if eq $pol "pod-security-baseline" -}}
-  {{- $psetName = "pod-security-baseline" -}}
-  {{- $psetType = "helm" -}}
-  {{- $chartRepo = "https://nirmata.github.io/kyverno-policies" -}}
-  {{- $chartName = "pss-baseline-policies" -}}
-  {{- $version = "0.3.1" -}}
-{{- else if eq $pol "pod-security-restricted" -}}
-  {{- $psetName = "pod-security-restricted" -}}
-  {{- $psetType = "helm" -}}
-  {{- $chartRepo = "https://nirmata.github.io/kyverno-policies" -}}
-  {{- $chartName = "pss-restricted-policies" -}}
-  {{- $version = "0.4.1" -}}
-{{- else if eq $pol "rbac-best-practices" -}}
-  {{- $psetName = "rbac-best-practices" -}}
-  {{- $psetType = "helm" -}}
-  {{- $chartRepo = "https://nirmata.github.io/kyverno-policies" -}}
-  {{- $chartName = "rbac-best-practice-policies" -}}
-  {{- $version = "0.1.2" -}}
-{{- else if eq $pol "multitenancy-best-practices" -}}
-  {{- $psetName = "multitenancy-best-practices" -}}
-  {{- $psetType = "helm" -}}
-  {{- $chartRepo = "https://nirmata.github.io/kyverno-policies" -}}
-  {{- $chartName = "multitenancy-best-practice-policies" -}}
-  {{- $version = "0.2.1" -}}
+{{- $resolved := include "enterprise-kyverno.resolvedPolicySets" . | fromYaml -}}
+{{- $builtinNames := list -}}
+{{- range $n, $d := (include "enterprise-kyverno.builtinPolicySets" . | fromYaml) -}}
+  {{- $builtinNames = concat $builtinNames (list $n (printf "%s-cel" $n)) -}}
 {{- end -}}
 
-{{- if ne $psetName "invalid" -}}
+{{- $custom := .Values.policies.customPolicySets | default list -}}
+{{- $customNames := list -}}
+{{- range $i, $c := $custom -}}
+  {{- if not $c.name -}}
+    {{- fail (printf "policies.customPolicySets[%d]: name is required" $i) -}}
+  {{- end -}}
+  {{- if or (has $c.name $builtinNames) (has $c.name $customNames) -}}
+    {{- fail (printf "policies.customPolicySets[%d]: name %q is already used by another policy set" $i $c.name) -}}
+  {{- end -}}
+  {{- if not (and $c.source (or $c.source.helm $c.source.git)) -}}
+    {{- fail (printf "policies.customPolicySets[%d] (%s): source.helm or source.git is required" $i $c.name) -}}
+  {{- end -}}
+  {{- if and $c.source.helm $c.source.git -}}
+    {{- fail (printf "policies.customPolicySets[%d] (%s): set only one of source.helm and source.git" $i $c.name) -}}
+  {{- end -}}
+  {{- $customNames = append $customNames $c.name -}}
+{{- end -}}
+
+{{- $chartRepoUsername := .Values.policies.chartRepoUsername -}}
+{{- $celGit := .Values.policies.celPolicySets | default dict -}}
+{{- $ns := include "enterprise-kyverno.namespace" . -}}
+
+{{- range $s := $resolved.sets }}
 ---
 apiVersion: security.nirmata.io/v1alpha1
 kind: PolicySet
 metadata:
   annotations:
+    policies.nirmata.io/policy-type: {{ ternary "ValidatingPolicy" "ClusterPolicy" (eq $s.type "cel") }}
+    policies.nirmata.io/kyverno-version: {{ $resolved.kyvernoDescription | quote }}
   labels:
     app.kubernetes.io/name: policyset
-    app.kubernetes.io/instance: {{ $psetName }}
+    app.kubernetes.io/instance: {{ $s.name }}
     app.kubernetes.io/part-of: nirmata-kyverno-operator
-  name: {{ $psetName }}
-  namespace: {{ template "enterprise-kyverno.namespace" $ }}
+  name: {{ $s.name }}
+  namespace: {{ $ns }}
 spec:
-  {{ if eq $psetType "helm" }}
   source:
+  {{- if eq $s.type "helm" }}
     helm:
-      chartRepo: {{ $chartRepo }}
-      chartName: {{ $chartName }}
-      version: {{ $version }}
-      username: {{ $chartRepoUsername}}
-      passwordSecret: "{{ include "enterprise-kyverno.namespace" $ }}/operator-params/chartRepoPassword"
-  {{ end }}
+      chartRepo: https://nirmata.github.io/kyverno-policies
+      chartName: {{ $s.chart }}
+      version: {{ $s.version }}
+      username: {{ $chartRepoUsername }}
+      passwordSecret: "{{ $ns }}/operator-params/chartRepoPassword"
+  {{- else }}
+    git:
+      repoUrl: {{ $celGit.repoUrl | default "https://github.com/nirmata/kyverno-policies" | quote }}
+      branch: {{ include "enterprise-kyverno.celPolicySetsBranch" $ | quote }}
+      directoryPath: {{ $s.dir | quote }}
+      repoType: Kustomize
+      {{- with $celGit.username }}
+      username: {{ . | quote }}
+      {{- end }}
+      {{- with $celGit.passwordSecret }}
+      passwordSecret: {{ . | quote }}
+      {{- end }}
+  {{- end }}
+{{- end }}
 
-{{ end }}
-{{ end }}
+{{- range $c := $custom }}
+---
+apiVersion: security.nirmata.io/v1alpha1
+kind: PolicySet
+metadata:
+  labels:
+    app.kubernetes.io/name: policyset
+    app.kubernetes.io/instance: {{ $c.name }}
+    app.kubernetes.io/part-of: nirmata-kyverno-operator
+  name: {{ $c.name }}
+  namespace: {{ $ns }}
+spec:
+  {{- with $c.syncInterval }}
+  syncInterval: {{ . }}
+  {{- end }}
+  {{- if hasKey $c "autoDeployChanges" }}
+  autoDeployChanges: {{ $c.autoDeployChanges }}
+  {{- end }}
+  source:
+    {{- toYaml $c.source | nindent 4 }}
+{{- end }}
