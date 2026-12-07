@@ -76,7 +76,45 @@ kyverno:
 
 policies:
   chartRepoUsername:
+  # Comma-separated list (or list) of built-in policy sets to create; the profile provides defaults.
+  # Helm (ClusterPolicy) sets: k8s-best-practices, pod-security-baseline, pod-security-restricted,
+  #   rbac-best-practices, multitenancy-best-practices
+  # CEL (ValidatingPolicy) sets: pod-security-baseline-cel, pod-security-restricted-cel,
+  #   rbac-best-practices-cel, multitenancy-best-practices-cel
   policySets: "[]"
+  # Which variant of the built-in policy sets to deploy:
+  #   auto          - the CEL variant on Kyverno 1.20 or later (ClusterPolicy is no longer enforced and cannot be
+  #                   created); ClusterPolicy below 1.20, when the version is unknown, and when it is known only from
+  #                   API discovery (helm template, Argo CD: set kyvernoVersion there). On 1.20 or later a policy set
+  #                   without a CEL variant (k8s-best-practices) fails the install.
+  #   clusterpolicy - always the ClusterPolicy (Helm chart) variant; fails on Kyverno 1.20 or later
+  #   cel           - always the CEL variant; needs Kyverno >= 1.15 (multitenancy-best-practices: >= 1.17)
+  # A "-cel" name in policySets always selects the CEL variant.
+  policyType: auto
+  # Kyverno version of the cluster (e.g. 1.18.0, or an image reference with that tag). Leave empty to detect it from
+  # the Kyverno admission controller Deployment (kyvernoNamespace/kyvernoDeployment) or, failing that (helm template,
+  # Argo CD), from the policies.kyverno.io API versions the cluster serves. Set it for helm template / GitOps installs
+  # (API discovery cannot tell 1.19 from 1.20), and when the installing user may not read that Deployment (a
+  # Forbidden lookup fails the install; setting kyvernoVersion skips the lookup).
+  kyvernoVersion: ""
+  # Git source of the built-in CEL policy sets. Each CEL set is a Kustomize directory of this repository.
+  celPolicySets:
+    repoUrl: https://github.com/nirmata/kyverno-policies
+    # Defaults to the release branch of this chart's minor version, release/enterprise-kyverno-operator-<X.Y>, so a
+    # chart version always installs the same policies. Set "main" to track the latest policies.
+    branch: ""
+    # Only for a private mirror. passwordSecret is "<namespace>/<secret name>/<data key>".
+    username: ""
+    passwordSecret: ""
+  # Additional policy sets, each with its own Helm or Git source (the PolicySet spec.source), e.g.
+  # - name: my-cel-policies
+  #   source:
+  #     git:
+  #       repoUrl: https://github.com/my-org/my-policies
+  #       branch: main
+  #       directoryPath: cel/validating
+  #       repoType: Kustomize   # Policies | Kustomize | HelmChart
+  customPolicySets: []
 
 
 # Items after this are general chart parameters. Set/Modify as per need.
