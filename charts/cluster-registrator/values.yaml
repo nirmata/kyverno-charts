@@ -12,6 +12,15 @@ cluster:
 
 apiToken:
 
+apiTokenSecret: ""
+
+serviceAccount:
+  token: ""
+  existingSecret: ""
+  clientId: "kube-controller"
+
+insecure: false
+
 proxy:
   httpProxy: ""
   httpsProxy: ""
