@@ -560,7 +560,7 @@ webhooksCleanup:
     repository: nirmata/kubectl
     # -- Image tag
     # Defaults to `latest` if omitted
-    tag: '1.35.0'
+    tag: '1.36.5-hardened'
     # -- (string) Image pull policy
     # Defaults to image.pullPolicy if omitted
     pullPolicy: ~
@@ -860,7 +860,7 @@ admissionController:
       # -- (string) Image repository
       repository: nirmata/kubectl
       # -- (string) Image tag
-      tag: "1.35.0"
+      tag: "1.36.5-hardened"
       # -- (string) Image pull policy
       pullPolicy: IfNotPresent
 
@@ -1314,7 +1314,7 @@ backgroundController:
       # -- (string) Image repository
       repository: nirmata/kubectl
       # -- (string) Image tag
-      tag: "1.35.0"
+      tag: "1.36.5-hardened"
       # -- (string) Image pull policy
       pullPolicy: IfNotPresent
   # -- Overrides features defined at the root level
@@ -1959,7 +1959,7 @@ reportsController:
       # -- (string) Image repository
       repository: nirmata/kubectl
       # -- (string) Image tag
-      tag: "1.35.0"
+      tag: "1.36.5-hardened"
       # -- (string) Image pull policy
       pullPolicy: IfNotPresent
   # -- Overrides features defined at the root level
@@ -2501,7 +2501,7 @@ reports-server:
         # -- Image repository
         repository: nirmata/etcd
         # -- Image tag
-        tag: v3.5.18-cve-free
+        tag: 3.6.16-hardened
 
       # -- Image pull secrets
       imagePullSecrets: []
@@ -2539,6 +2539,23 @@ reports-server:
       ## Ref: https://kubernetes.io/docs/concepts/configuration/taint-and-toleration/
       ##
       tolerations: []
+
+      # -- Pod-level security context for etcd pods
+      # Applies to all containers in the pod (e.g. fsGroup, runAsUser, sysctls)
+      # runAsUser/runAsGroup are set explicitly (rather than relying on the image's
+      # default user) so kubelet can verify non-root without introspecting the image -
+      # otherwise an image with a non-numeric USER (e.g. "nonroot") fails admission with
+      # "cannot verify user is non-root".
+      podSecurityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+
+      # -- Container-level security context for the etcd container
+      # @default -- See [values.yaml](values.yaml)
+      securityContext:
+        allowPrivilegeEscalation: false
 
     db:
 
@@ -2622,7 +2639,7 @@ reports-server:
       repository: nirmata/kubectl
       # -- Image tag
       # Defaults to `latest` if omitted
-      tag: '1.35.0'
+      tag: '1.36.5-hardened'
       # -- (string) Image pull policy
       # Defaults to image.pullPolicy if omitted
       pullPolicy: ~
