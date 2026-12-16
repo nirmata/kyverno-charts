@@ -38,7 +38,7 @@ This ensures proper initialization sequence.
 {{- end }}
 
 To access reports-server, use:
-  kubectl port-forward -n {{ include "kyverno.namespace" . }} svc/reports-server 8080:443
+  kubectl port-forward -n {{ include "kyverno.namespace" . }} svc/{{ include "kyverno.reportsServer.fullname" . }} 8080:443
 
 
 
