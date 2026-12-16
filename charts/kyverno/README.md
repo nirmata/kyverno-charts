@@ -2,7 +2,7 @@
 
 Kubernetes Native Policy Management
 
-![Version: 3.8.8](https://img.shields.io/badge/Version-3.8.8-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: v1.18.0-n4k.nirmata.9](https://img.shields.io/badge/AppVersion-v1.18.0--n4k.nirmata.9-informational?style=flat-square)
+![Version: 3.8.9](https://img.shields.io/badge/Version-3.8.9-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: v1.18.0-n4k.nirmata.10](https://img.shields.io/badge/AppVersion-v1.18.0--n4k.nirmata.10-informational?style=flat-square)
 
 ## About
 
@@ -385,6 +385,7 @@ The default audience is Kyverno-specific so leaked tokens are not accepted by th
 | features.logging.format | string | `"text"` | Logging format |
 | features.logging.verbosity | int | `2` | Logging verbosity |
 | features.omitEvents.eventTypes | list | `["PolicyApplied","PolicySkipped"]` | Events which should not be emitted (possible values `PolicyViolation`, `PolicyApplied`, `PolicyError`, and `PolicySkipped`) |
+| features.namespacedPolicies.enabled | bool | `false` | Enables namespaced policies (NamespacedValidatingPolicy, NamespacedMutatingPolicy, NamespacedGeneratingPolicy, NamespacedImageValidatingPolicy and NamespacedDeletingPolicy). Disabled by default because namespaced policies are authored by namespace tenants; enable only if your cluster uses them. Controller `featuresOverride.namespacedPolicies.enabled` must match this value; a mismatch fails the render. `extraArgs.enableNamespacedPolicies` and the `FLAG_ENABLE_NAMESPACED_POLICIES` environment variable are rejected. |
 | features.policyExceptions.enabled | bool | `false` | Enables the feature |
 | features.policyExceptions.namespace | string | `""` | Restrict policy exceptions to a single namespace Set to "*" to allow exceptions in all namespaces |
 | features.protectManagedResources.enabled | bool | `false` | Enables the feature |
@@ -890,6 +891,31 @@ The default audience is Kyverno-specific so leaked tokens are not accepted by th
 | fullnameOverride | string | `nil` | Override the expanded name of the chart |
 | namespaceOverride | string | `nil` | Override the namespace the chart deploys to |
 | upgrade.fromV2 | bool | `false` | Upgrading from v2 to v3 is not allowed by default, set this to true once changes have been reviewed. |
+| upgrade.acknowledgeNamespacedPoliciesNotEnforced | bool | `false` | Installing or upgrading is blocked when namespaced policies (`NamespacedValidatingPolicy`, `NamespacedMutatingPolicy`, `NamespacedGeneratingPolicy`, `NamespacedImageValidatingPolicy`, `NamespacedDeletingPolicy`) exist on the cluster while `features.namespacedPolicies.enabled` is false. Setting this to true does not restore enforcement, it only acknowledges that those policies are not enforced. Set `features.namespacedPolicies.enabled` to true to keep enforcing them. This disables both the render-time check and the `namespacedPolicyCheck` hook Job. |
+| upgrade.namespacedPolicyCheck.enabled | bool | `true` | Enable the pre-install/pre-upgrade hook Job that checks for namespaced policies when they are disabled. This is a second, server-side check for GitOps tools that honor Helm hooks; it is independent from the render-time `lookup` check, which some GitOps tools and `helm template`/`--dry-run` do not evaluate against a live cluster. |
+| upgrade.namespacedPolicyCheck.ttlSecondsAfterFinished | int | `300` | Seconds after the hook Job finishes before it (and its Pod) are auto-deleted. A failed Job's logs stay available until then. Set to 0 or null to keep it indefinitely. |
+| upgrade.namespacedPolicyCheck.activeDeadlineSeconds | int | `120` | Maximum seconds the hook Job may run before it is failed, so a stalled or unreachable API server can't hang the install/upgrade. Set to 0 or null to disable. |
+| upgrade.namespacedPolicyCheck.image.registry | string | `nil` | Image registry |
+| upgrade.namespacedPolicyCheck.image.defaultRegistry | string | `"reg.nirmata.io"` |  |
+| upgrade.namespacedPolicyCheck.image.repository | string | `"nirmata/kyverno-cli"` | Image repository |
+| upgrade.namespacedPolicyCheck.image.tag | string | `nil` | Image tag Defaults to appVersion in Chart.yaml if omitted |
+| upgrade.namespacedPolicyCheck.image.pullPolicy | string | `"IfNotPresent"` | Image pull policy |
+| upgrade.namespacedPolicyCheck.imagePullSecrets | list | `[]` | Image pull secrets |
+| upgrade.namespacedPolicyCheck.podSecurityContext | object | `{}` | Security context for the pod |
+| upgrade.namespacedPolicyCheck.nodeSelector | object | `{}` | Node labels for pod assignment. Overrides `global.nodeSelector` when non-empty. When empty, the default is `kubernetes.io/os: linux`. |
+| upgrade.namespacedPolicyCheck.tolerations | list | `[]` | List of node taints to tolerate |
+| upgrade.namespacedPolicyCheck.podAntiAffinity | object | `{}` | Pod anti affinity constraints. |
+| upgrade.namespacedPolicyCheck.podAffinity | object | `{}` | Pod affinity constraints. |
+| upgrade.namespacedPolicyCheck.podLabels | object | `{}` | Pod labels. |
+| upgrade.namespacedPolicyCheck.podAnnotations | object | `{}` | Pod annotations. |
+| upgrade.namespacedPolicyCheck.nodeAffinity | object | `{}` | Node affinity constraints. |
+| upgrade.namespacedPolicyCheck.securityContext | object | `{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]},"privileged":false,"readOnlyRootFilesystem":true,"runAsGroup":65534,"runAsNonRoot":true,"runAsUser":65534,"seccompProfile":{"type":"RuntimeDefault"}}` | Security context for the hook container |
+| upgrade.namespacedPolicyCheck.podResources.limits | object | `{"cpu":"100m","memory":"256Mi"}` | Pod resource limits |
+| upgrade.namespacedPolicyCheck.podResources.requests | object | `{"cpu":"10m","memory":"64Mi"}` | Pod resource requests |
+| upgrade.namespacedPolicyCheck.serviceAccount.automountServiceAccountToken | bool | `true` | Toggle automounting of the ServiceAccount. When set to false, a projected service account token is used instead which provides time-limited and audience-bound tokens for improved security. |
+| upgrade.namespacedPolicyCheck.serviceAccount.projectedServiceAccountToken | object | `{"audience":"","expirationSeconds":3600}` | Projected service account token configuration (only used when automountServiceAccountToken is false) |
+| upgrade.namespacedPolicyCheck.serviceAccount.projectedServiceAccountToken.expirationSeconds | int | `3600` | Token expiration time in seconds. The kubelet will request a new token before the token expires. |
+| upgrade.namespacedPolicyCheck.serviceAccount.projectedServiceAccountToken.audience | string | `""` | Audience for the projected service account token. If not set, the token will have no audience restriction. |
 | rbac.roles.aggregate | object | `{"admin":true,"view":true}` | Aggregate ClusterRoles to Kubernetes default user-facing roles. For more information, see [User-facing roles](https://kubernetes.io/docs/reference/access-authn-authz/rbac/#user-facing-roles) |
 | openreports.enabled | bool | `false` | Enable OpenReports feature in controllers |
 | openreports.installCrds | bool | `false` | Whether to install CRDs from the upstream OpenReports chart. Setting this to true requires enabled to also be true. |
