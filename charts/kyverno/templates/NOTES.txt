@@ -25,14 +25,14 @@ The following components have been installed in your cluster:
 {{- if .Values.backgroundController.enabled }}
 - Background controller
 {{- end }}
-{{- if .Values.reportsServer.enabled }}
+{{- if eq (include "kyverno.installReportsServer" .) "true" }}
 - Reports server
 {{- end }}
 {{- if .Values.grafana.enabled }}
 - Grafana dashboard
 {{- end }}
 
-{{- if .Values.reportsServer.enabled }}
+{{- if eq (include "kyverno.installReportsServer" .) "true" }}
 
 ## Reports Server Integration
 
@@ -40,13 +40,8 @@ The Kyverno chart has been configured to install reports-server alongside Kyvern
 
 Reports-server provides centralized storage for policy reports and enables advanced reporting capabilities.
 
-{{- if .Values.reportsServer.waitForReady }}
-All Kyverno components have been configured to wait for reports-server to be ready before starting.
-This ensures proper initialization sequence.
-{{- end }}
-
 To access reports-server, use:
-  kubectl port-forward -n {{ include "kyverno.namespace" . }} svc/reports-server 8080:443
+  kubectl port-forward -n {{ include "kyverno.namespace" . }} svc/{{ include "kyverno.reportsServer.fullname" . }} 8080:443
 
 
 
