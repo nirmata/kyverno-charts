@@ -213,6 +213,7 @@ spec:
               "globalContext"
               "licensing"
               "logging"
+              "namespacedPolicies"
               "omitEvents"
               "policyExceptions"
               "protectManagedResources"

@@ -136,6 +136,7 @@ spec:
               "deferredLoading"
               "globalContext"
               "logging"
+              "namespacedPolicies"
               "omitEvents"
               "policyExceptions"
             ) | nindent 12 }}
