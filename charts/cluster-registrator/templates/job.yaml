@@ -1,3 +1,6 @@
+{{- if and (not .Values.apiToken) (not .Values.apiTokenSecret) (not .Values.serviceAccount.token) (not .Values.serviceAccount.existingSecret) }}
+{{- fail "One of apiToken, apiTokenSecret, serviceAccount.token, or serviceAccount.existingSecret must be set" }}
+{{- end }}
 ---
 {{- if .Values.createNs }}
 apiVersion: v1
@@ -394,11 +397,35 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: nirmata:cluster-registrator-ns-admin
-  namespace: nirmata
+  namespace: {{ .Release.Namespace }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
   kind: ClusterRole
   name: admin
+subjects:
+- kind: ServiceAccount
+  name: nirmata-cluster-registrator
+  namespace: {{ .Values.namespace }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: nirmata:cluster-registrator-secret-reader
+  namespace: {{ .Release.Namespace }}
+rules:
+- apiGroups: [""]
+  resources: ["secrets"]
+  verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: nirmata:cluster-registrator-secret-reader
+  namespace: {{ .Release.Namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: nirmata:cluster-registrator-secret-reader
 subjects:
 - kind: ServiceAccount
   name: nirmata-cluster-registrator
@@ -457,6 +484,19 @@ spec:
           value: "{{ .Release.Namespace }}"
         - name: "SERVER_ENDPOINT"
           value: "{{ .Values.cluster.endpoint }}"
+        {{- if or .Values.serviceAccount.token .Values.serviceAccount.existingSecret }}
+        - name: NIRMATA_SERVICE_ACCOUNT_TOKEN
+          valueFrom:
+            secretKeyRef:
+              name: {{ if .Values.serviceAccount.existingSecret }}{{ .Values.serviceAccount.existingSecret }}{{ else }}nirmata-service-account-token{{ end }}
+              key: serviceAccountToken
+        - name: NIRMATA_SERVICE_ACCOUNT_CLIENT_ID
+          value: {{ .Values.serviceAccount.clientId | quote }}
+        {{- end }}
+        {{- if .Values.insecure }}
+        - name: NIRMATA_INSECURE_CONNECTION
+          value: "true"
+        {{- end }}
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:
