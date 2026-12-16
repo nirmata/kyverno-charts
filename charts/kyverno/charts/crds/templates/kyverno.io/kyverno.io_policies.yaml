@@ -3842,8 +3842,9 @@ spec:
                             type: object
                           type: array
                         manifests:
-                          description: Manifest specifies conditions for manifest
-                            verification
+                          description: |-
+                            Manifest specifies conditions for manifest verification.
+                            Deprecated: manifest verification is not supported. Policies that set this field are rejected.
                           properties:
                             annotationDomain:
                               description: AnnotationDomain is custom domain of annotation
@@ -9012,8 +9013,9 @@ spec:
                                 type: object
                               type: array
                             manifests:
-                              description: Manifest specifies conditions for manifest
-                                verification
+                              description: |-
+                                Manifest specifies conditions for manifest verification.
+                                Deprecated: manifest verification is not supported. Policies that set this field are rejected.
                               properties:
                                 annotationDomain:
                                   description: AnnotationDomain is custom domain of
@@ -19106,8 +19108,9 @@ spec:
                                 type: object
                               type: array
                             manifests:
-                              description: Manifest specifies conditions for manifest
-                                verification
+                              description: |-
+                                Manifest specifies conditions for manifest verification.
+                                Deprecated: manifest verification is not supported. Policies that set this field are rejected.
                               properties:
                                 annotationDomain:
                                   description: AnnotationDomain is custom domain of
