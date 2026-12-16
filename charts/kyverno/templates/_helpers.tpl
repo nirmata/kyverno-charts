@@ -102,6 +102,9 @@ false
   {{- $flags = append $flags (print "--loggingFormat=" .format) -}}
   {{- $flags = append $flags (print "--v=" .verbosity) -}}
 {{- end -}}
+{{- with .namespacedPolicies -}}
+  {{- $flags = append $flags (print "--enableNamespacedPolicies=" .enabled) -}}
+{{- end -}}
 {{- with .omitEvents -}}
   {{- with .eventTypes -}}
     {{- $flags = append $flags (print "--omitEvents=" (join "," .)) -}}
@@ -197,4 +200,38 @@ false
 {{- end -}}
 {{- toYaml $sortedRefs -}}
 {{- end -}}
+{{- end -}}
+
+{{/* Fail when featuresOverride, extraArgs, or extraEnvVars set namespacedPolicies differently from the root value, so upgrade checks match effective settings. */}}
+{{- define "kyverno.validateNamespacedPoliciesOverrides" -}}
+  {{- $root := .Values.features.namespacedPolicies.enabled | default false -}}
+  {{- range $name := list "admissionController" "backgroundController" "cleanupController" "reportsController" -}}
+    {{- $overrides := (index $.Values $name).featuresOverride | default dict -}}
+    {{- $np := get $overrides "namespacedPolicies" | default dict -}}
+    {{- if hasKey $np "enabled" -}}
+      {{- if ne ($np.enabled | default false) $root -}}
+        {{- fail (printf "%s.featuresOverride.namespacedPolicies.enabled=%v differs from features.namespacedPolicies.enabled=%v. Namespaced policies must be enabled or disabled consistently across controllers: set the override to match the root value or remove it." $name $np.enabled $root) -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
+  {{- /* extraArgs and extraEnvVars are appended after the generated flags, so they must not carry this flag. */ -}}
+  {{- $global := .Values.global.extraEnvVars | default list -}}
+  {{- $sources := dict
+    "admissionController.container" (dict "args" .Values.admissionController.container.extraArgs "env" .Values.admissionController.container.extraEnvVars)
+    "backgroundController" (dict "args" .Values.backgroundController.extraArgs "env" .Values.backgroundController.extraEnvVars)
+    "cleanupController" (dict "args" .Values.cleanupController.extraArgs "env" .Values.cleanupController.extraEnvVars)
+    "reportsController" (dict "args" .Values.reportsController.extraArgs "env" .Values.reportsController.extraEnvVars)
+  -}}
+  {{- range $where, $src := $sources -}}
+    {{- range $key, $_ := ($src.args | default dict) -}}
+      {{- if eq (trimAll "-" (toString $key)) "enableNamespacedPolicies" -}}
+        {{- fail (printf "%s.extraArgs.%s is not allowed: set features.namespacedPolicies.enabled instead so every controller uses one value." $where $key) -}}
+      {{- end -}}
+    {{- end -}}
+    {{- range $e := concat $global ($src.env | default list) -}}
+      {{- if eq (toString (get $e "name")) "FLAG_ENABLE_NAMESPACED_POLICIES" -}}
+        {{- fail (printf "FLAG_ENABLE_NAMESPACED_POLICIES in extraEnvVars (%s or global) is not allowed: set features.namespacedPolicies.enabled instead so every controller uses one value." $where) -}}
+      {{- end -}}
+    {{- end -}}
+  {{- end -}}
 {{- end -}}
