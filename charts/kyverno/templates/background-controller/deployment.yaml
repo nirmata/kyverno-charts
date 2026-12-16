@@ -133,6 +133,7 @@ spec:
               "globalContext"
               "httpCalls"
               "logging"
+              "namespacedPolicies"
               "omitEvents"
               "policyExceptions"
             ) | nindent 12 }}

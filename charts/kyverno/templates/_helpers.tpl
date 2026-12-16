@@ -102,6 +102,9 @@ false
   {{- $flags = append $flags (print "--loggingFormat=" .format) -}}
   {{- $flags = append $flags (print "--v=" .verbosity) -}}
 {{- end -}}
+{{- with .namespacedPolicies -}}
+  {{- $flags = append $flags (print "--enableNamespacedPolicies=" .enabled) -}}
+{{- end -}}
 {{- with .omitEvents -}}
   {{- with .eventTypes -}}
     {{- $flags = append $flags (print "--omitEvents=" (join "," .)) -}}
