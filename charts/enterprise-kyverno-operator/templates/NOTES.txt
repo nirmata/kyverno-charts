@@ -24,3 +24,30 @@ Without these, you will see error logs in the controller with every reconciliati
 
 ⚠️  WARNING: The minimal Kubernetes version officially supported by Kyverno is 1.21. Earlier versions are untested and Kyverno is not guaranteed to work with Kubernetes {{ .Capabilities.KubeVersion.Version }}.
 {{- end }}
+
+{{- $resolved := include "enterprise-kyverno.resolvedPolicySets" . | fromYaml }}
+{{- if or $resolved.sets .Values.policies.customPolicySets }}
+
+Policy sets (policies.policyType={{ $resolved.policyType }}, Kyverno {{ $resolved.kyvernoDescription }}):
+{{- range $resolved.sets }}
+  - {{ .name }}: {{ ternary "ValidatingPolicy (CEL)" "ClusterPolicy" (eq .type "cel") }}
+{{- end }}
+{{- range .Values.policies.customPolicySets }}
+  - {{ .name }}: custom
+{{- end }}
+{{- if eq $resolved.kyvernoDescription "unknown" }}
+  The Kyverno version could not be detected, so ClusterPolicy variants were chosen. Set policies.kyvernoVersion
+  to pick the right policy types for your Kyverno version.
+{{- end }}
+{{- $cpol := 0 }}{{- range $resolved.sets }}{{- if eq .type "helm" }}{{- $cpol = add1 $cpol }}{{- end }}{{- end }}
+{{- if and $cpol $resolved.kyverno.version (semverCompare ">=1.17.0" $resolved.kyverno.version) }}
+  ⚠️  Kyverno 1.20 no longer enforces ClusterPolicy and blocks its creation, and the Kyverno 1.20 chart refuses
+  to upgrade while ClusterPolicies exist. Switch to the CEL policy sets (policies.policyType=cel) before
+  upgrading Kyverno to 1.20; policies.policyType=auto switches automatically once Kyverno is 1.20.
+{{- if $resolved.kyverno.minimumOnly }}
+  The Kyverno version is known only from API discovery ({{ $resolved.kyvernoDescription }}), which cannot tell
+  Kyverno 1.19 from 1.20, so ClusterPolicy was kept. If this cluster runs Kyverno 1.20 or later these policies
+  are NOT enforced: set policies.kyvernoVersion (or policies.policyType=cel).
+{{- end }}
+{{- end }}
+{{- end }}

@@ -205,7 +205,14 @@ syncPolicy:
 | kyverno.namespace | string | `kyverno` | Namespace where Kyverno runs |
 | policies.chartRepoUsername | string | `nil` | Username for Nirmata policies Helm repo |
 | policies.chartRepoPassword | string | `nil` | Password for Nirmata policies Helm repo (stored in secret) |
-| policies.policySets | list/string | `"[]"` | Comma-separated policy sets to create (profile provides defaults) |
+| policies.policySets | list/string | `"[]"` | Comma-separated policy sets to create (profile provides defaults). See [Policy sets](#policy-sets) |
+| policies.policyType | string | `"auto"` | Variant of the built-in policy sets: `auto` (by Kyverno version), `clusterpolicy` or `cel`. See [Policy sets](#policy-sets) |
+| policies.kyvernoVersion | string | `""` | Kyverno version of the cluster (`1.18.0` or an image reference). Empty: detected. See [Policy sets](#policy-sets) |
+| policies.celPolicySets.repoUrl | string | `"https://github.com/nirmata/kyverno-policies"` | Git repository of the built-in CEL policy sets |
+| policies.celPolicySets.branch | string | `""` | Branch of the built-in CEL policy sets. Empty: `release/enterprise-kyverno-operator-<chart major.minor>` |
+| policies.celPolicySets.username | string | `""` | Git user name, only for a private mirror |
+| policies.celPolicySets.passwordSecret | string | `""` | Git token secret `<namespace>/<secret>/<data key>`, only for a private mirror |
+| policies.customPolicySets | list | `[]` | Additional policy sets, each with a Helm or Git `source`. See [Policy sets](#policy-sets) |
 | customCAConfigMap | string | `nil` | ConfigMap name containing `custom-ca.pem` |
 | customCACert | string | `""` | CA cert PEM (inline) to generate a ConfigMap |
 | systemCertPath | string | `/etc/ssl/certs` | Path where CA bundle will be mounted |
@@ -218,6 +225,78 @@ syncPolicy:
 | tolerations | list | `[]` | Pod tolerations |
 | affinity | map | `{}` | Pod affinity |
 | cloudPlatform | string | `""` | Optional platform hint (e.g., `eks`) |
+
+## Policy sets
+
+`policies.policySets` selects built-in policy sets by name. Each one becomes a `PolicySet` CR in the operator namespace. An unknown name fails the install.
+
+Most built-in policy sets have two variants: Kyverno `ClusterPolicy` (a Helm chart in https://nirmata.github.io/kyverno-policies) and CEL `ValidatingPolicy` (a Kustomize directory of `policies.celPolicySets`, https://github.com/nirmata/kyverno-policies). The CEL variant is named `<name>-cel`.
+
+The CEL sets are pinned to the kyverno-policies branch `release/enterprise-kyverno-operator-<X.Y>` of this chart's minor version (for chart 0.10.x, `release/enterprise-kyverno-operator-0.10`), cut for every chart minor release, so a chart version always installs the same policies and changes reach clusters only through backports to that branch. Backports still deploy automatically: the built-in PolicySets keep the default `autoDeployChanges: true`, so a commit to the release branch reaches every cluster on that chart minor at the next sync. Set `policies.celPolicySets.branch: main` to track the latest policies instead.
+
+**Releasing a chart minor version:** the owner of the chart release (whoever bumps `version` in `Chart.yaml` to a new minor, X.Y.0 or its first rc) cuts `release/enterprise-kyverno-operator-X.Y` from `main` of nirmata/kyverno-policies before the chart is published, and owns backports to it for the life of that minor. `hack/check-cel-policysets-branch.sh` checks that the branch exists; it runs in the PolicySet e2e workflow and gates the chart sync to kyverno-charts.
+
+| Name | ClusterPolicy (Helm chart) | CEL variant (Git directory) | CEL needs Kyverno |
+|------|----------------------------|-----------------------------|-------------------|
+| `pod-security-baseline` | `pss-baseline-policies` | `pod-security-vpol/baseline` | >= 1.15 |
+| `pod-security-restricted` | `pss-restricted-policies` (adds `pod-security-baseline`) | `pod-security-vpol/restricted` (includes baseline) | >= 1.15 |
+| `rbac-best-practices` | `rbac-best-practice-policies` | `rbac-best-practices-vpol` | >= 1.15 |
+| `multitenancy-best-practices` | `multitenancy-best-practice-policies` | `multitenancy-benchmarks-vpol` | >= 1.17 |
+| `k8s-best-practices` | `kubernetes-best-practice-policies` | none | |
+
+**Reports RBAC of `rbac-best-practices-cel`.** Four of its ValidatingPolicies match Roles, ClusterRoles, RoleBindings and ClusterRoleBindings, which Kyverno's reports controller cannot read by default (it aggregates `view`). Without read access Kyverno reports them `READY false` (`RBACPermissionsGranted=False`, "missing permissions") and does not background-scan them; they are still enforced at admission. A read-only ClusterRole (`get`/`list`/`watch` on those four resources, labelled `rbac.kyverno.io/aggregate-to-reports-controller: "true"`) fixes that, and is provided two ways:
+
+- `policySet.allowReportsRbac=false` (default): the operator cannot write ClusterRoles and skips the role shipped in `rbac-best-practices-vpol`, so the chart creates `<release fullname>:kyverno-reports:rbac-best-practices-cel` (needs `rbac.create=true`). `helm upgrade` restores it if it is changed or deleted.
+- `policySet.allowReportsRbac=true`: the chart creates no role; the operator applies `kyverno:reports-controller:rbac-best-practices-vpol` from the PolicySet, owns it and restores it on every sync if it is changed or deleted (see [Applying reports RBAC from a PolicySet](#applying-reports-rbac-from-a-policyset)).
+
+With `rbac.create=false` and `allowReportsRbac` off, create that role yourself.
+
+### Choosing the variant from the Kyverno version
+
+CEL policy types are supported from Kyverno 1.15. `ClusterPolicy` is deprecated in Kyverno 1.19 and unsupported from Kyverno 1.20: the legacy engine is removed, so ClusterPolicies are never enforced, their create and spec update are denied, and the Kyverno 1.20 chart refuses to install or upgrade while legacy policies exist (unless `upgrade.acknowledgeLegacyPoliciesNotEnforced=true`). The ClusterPolicy CRD is still served in 1.20, only to read and delete old objects. `policies.policyType` picks the variant:
+
+| `policies.policyType` | Variant |
+|-----------------------|---------|
+| `auto` (default) | The CEL variant on Kyverno 1.20 or later (from `policies.kyvernoVersion` or the Deployment), or when the cluster no longer serves `kyverno.io/v1` `ClusterPolicy`. `ClusterPolicy` otherwise: below 1.20, when the version is unknown, and when it is known only from API discovery (an existing install is never switched without a known 1.20 version). On 1.20 or later a policy set without a CEL variant (`k8s-best-practices`) fails the install. |
+| `clusterpolicy` | Always `ClusterPolicy`. Fails on Kyverno 1.20 or later. |
+| `cel` | Always CEL. Fails when the detected Kyverno version is below the policy set's minimum, or the policy set has no CEL variant. |
+
+A `<name>-cel` entry in `policies.policySets` always selects the CEL variant, with the same version check.
+
+The chart does not install Kyverno, so it detects the Kyverno version, in this order:
+
+1. `policies.kyvernoVersion`, e.g. `1.18.0` or `ghcr.io/nirmata/kyverno:v1.18.0-n4k.nirmata.6`.
+2. The image tag of the Kyverno admission controller Deployment (`kyvernoNamespace`/`kyvernoDeployment`), read with `lookup`. `lookup` returns nothing with `helm template`, `--dry-run=client` and Argo CD. If the installing user may not read that Deployment, `lookup` fails the install with Forbidden, whatever `policyType` is: set `policies.kyvernoVersion`, which skips the lookup.
+3. The `policies.kyverno.io` `ValidatingPolicy` API versions the cluster serves, which give a minimum: `v1` is 1.17 or later, `v1beta1` 1.16, `v1alpha1` 1.14. Kyverno 1.19 and 1.20 serve the same APIs, so `auto` keeps `ClusterPolicy` here and the install notes warn.
+4. Otherwise unknown: `auto` keeps `ClusterPolicy`.
+
+**`helm template`, Argo CD and other GitOps installs:** always set `policies.kyvernoVersion` (or `policies.policyType=cel`). Without it the version is known only from API discovery, and on Kyverno 1.20 `auto` would pick `ClusterPolicy`, which 1.20 does not enforce. Argo CD does not show the install notes, so the notes' warning about this does not reach Argo CD users: this is the only place it is documented for them.
+
+Each built-in PolicySet carries the annotations `policies.nirmata.io/policy-type` and `policies.nirmata.io/kyverno-version` (the detected version and where it came from), and the install notes list the chosen variants.
+
+Migrate before upgrading Kyverno to 1.20: set `policies.policyType=cel` on Kyverno 1.15 to 1.19, then upgrade Kyverno. When a policy set switches to its CEL variant, the `<name>` PolicySet is replaced by `<name>-cel`: on delete, the operator uninstalls the `ClusterPolicy` resources of the old PolicySet (best effort: a failure is only logged), and applies the `ValidatingPolicy` resources of the new one. Check with `kubectl get cpol` that the old policies are gone, or set `policies.policyType=clusterpolicy` to postpone the switch.
+
+```yaml
+policies:
+  policySets: "pod-security-restricted,rbac-best-practices"
+  policyType: cel        # or auto / clusterpolicy
+  kyvernoVersion: ""     # detected when empty
+```
+
+Any other policy set, Helm or Git (`repoType`: `Policies`, `Kustomize` or `HelmChart`), goes in `policies.customPolicySets`. `source` is the PolicySet `spec.source`:
+
+```yaml
+policies:
+  customPolicySets:
+  - name: my-cel-policies
+    source:
+      git:
+        repoUrl: https://github.com/my-org/my-policies
+        branch: main
+        directoryPath: cel/validating
+        repoType: Kustomize
+        passwordSecret: nirmata-system/my-git-token/token   # private repositories only
+```
 
 ## Applying reports RBAC from a PolicySet
 
