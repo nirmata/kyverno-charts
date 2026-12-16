@@ -2,7 +2,7 @@
 
 Kubernetes Native Policy Management
 
-![Version: 3.4.19](https://img.shields.io/badge/Version-3.4.19-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: v1.14.4-n4k.nirmata.8](https://img.shields.io/badge/AppVersion-v1.14.4--n4k.nirmata.8-informational?style=flat-square)
+![Version: 3.4.20](https://img.shields.io/badge/Version-3.4.20-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: v1.14.4-n4k.nirmata.9](https://img.shields.io/badge/AppVersion-v1.14.4--n4k.nirmata.9-informational?style=flat-square)
 
 ## About
 
@@ -302,7 +302,7 @@ The chart values are organised per component.
 | config.maxContextSize | string | 2Mi | Maximum cumulative size of context data during policy evaluation. Supports Kubernetes quantity format (e.g., 100Mi, 2Gi) or plain bytes (e.g., 2097152). Limits memory used by context variables to prevent unbounded growth. Increase if policies legitimately need large context data (e.g., processing large ConfigMaps). Set to 0 to disable the limit (not recommended for production). |
 | config.resourceFilters | list | See [values.yaml](values.yaml) | Resource types to be skipped by the Kyverno policy engine. Make sure to surround each entry in quotes so that it doesn't get parsed as a nested YAML list. These are joined together without spaces, run through `tpl`, and the result is set in the config map. |
 | config.updateRequestThreshold | int | `1000` | Sets the threshold for the total number of UpdateRequests generated for mutateExisitng and generate policies. |
-| config.webhooks | list | `[{"namespaceSelector":{"matchExpressions":[{"key":"kubernetes.io/metadata.name","operator":"NotIn","values":["kube-system"]}]}}]` | Defines the `namespaceSelector` in the webhook configurations. Note that it takes a list of `namespaceSelector` and/or `objectSelector` in the JSON format, and only the first element will be forwarded to the webhook configurations. The Kyverno namespace is excluded if `excludeKyvernoNamespace` is `true` (default) |
+| config.webhooks | object | `{"namespaceSelector":{"matchExpressions":[{"key":"kubernetes.io/metadata.name","operator":"NotIn","values":["kube-system"]}]}}` | Defines the `namespaceSelector`/`objectSelector` in the webhook configurations. The Kyverno namespace is excluded if `excludeKyvernoNamespace` is `true` (default) |
 | config.webhookAnnotations | object | `{"admissions.enforcer/disabled":"true"}` | Defines annotations to set on webhook configurations. |
 | config.disableAutoWebhookGeneration | object | `{"enable":false,"webhooks":null}` | Disable generation and management of webhooks by kyverno |
 | config.webhookLabels | object | `{}` | Defines labels to set on webhook configurations. |
@@ -377,7 +377,7 @@ The chart values are organised per component.
 | admissionController.kubectl.image.registry | string | `nil` | Image registry |
 | admissionController.kubectl.image.defaultRegistry | string | `"reg.nirmata.io"` |  |
 | admissionController.kubectl.image.repository | string | `"nirmata/kubectl"` | Image repository |
-| admissionController.kubectl.image.tag | string | `"1.35.0"` | Image tag |
+| admissionController.kubectl.image.tag | string | `"1.36.5-hardened"` | Image tag |
 | admissionController.kubectl.image.pullPolicy | string | `"IfNotPresent"` | Image pull policy |
 | admissionController.autoscaling.enabled | bool | `false` | Enable horizontal pod autoscaling |
 | admissionController.autoscaling.minReplicas | int | `1` | Minimum number of pods |
@@ -487,7 +487,7 @@ The chart values are organised per component.
 | backgroundController.kubectl.image.registry | string | `nil` | Image registry |
 | backgroundController.kubectl.image.defaultRegistry | string | `"reg.nirmata.io"` |  |
 | backgroundController.kubectl.image.repository | string | `"nirmata/kubectl"` | Image repository |
-| backgroundController.kubectl.image.tag | string | `"1.35.0"` | Image tag |
+| backgroundController.kubectl.image.tag | string | `"1.36.5-hardened"` | Image tag |
 | backgroundController.kubectl.image.pullPolicy | string | `"IfNotPresent"` | Image pull policy |
 | backgroundController.featuresOverride | object | `{}` | Overrides features defined at the root level |
 | backgroundController.enabled | bool | `true` | Enable background controller. |
@@ -651,7 +651,7 @@ The chart values are organised per component.
 | reportsController.kubectl.image.registry | string | `nil` | Image registry |
 | reportsController.kubectl.image.defaultRegistry | string | `"reg.nirmata.io"` |  |
 | reportsController.kubectl.image.repository | string | `"nirmata/kubectl"` | Image repository |
-| reportsController.kubectl.image.tag | string | `"1.35.0"` | Image tag |
+| reportsController.kubectl.image.tag | string | `"1.36.5-hardened"` | Image tag |
 | reportsController.kubectl.image.pullPolicy | string | `"IfNotPresent"` | Image pull policy |
 | reportsController.featuresOverride | object | `{}` | Overrides features defined at the root level |
 | reportsController.enabled | bool | `true` | Enable reports controller. |
@@ -751,7 +751,7 @@ The chart values are organised per component.
 | webhooksCleanup.image.registry | string | `nil` | Image registry |
 | webhooksCleanup.image.defaultRegistry | string | `"reg.nirmata.io"` |  |
 | webhooksCleanup.image.repository | string | `"nirmata/kubectl"` | Image repository |
-| webhooksCleanup.image.tag | string | `"1.35.0"` | Image tag Defaults to `latest` if omitted |
+| webhooksCleanup.image.tag | string | `"1.36.5-hardened"` | Image tag Defaults to `latest` if omitted |
 | webhooksCleanup.image.pullPolicy | string | `nil` | Image pull policy Defaults to image.pullPolicy if omitted |
 | webhooksCleanup.imagePullSecrets | list | `[]` | Image pull secrets |
 | webhooksCleanup.podSecurityContext | object | `{}` | Security context for the pod |
@@ -882,7 +882,7 @@ The chart values are organised per component.
 | reports-server.service.port | int | `443` | Service port |
 | reports-server.config.etcd.image.registry | string | `"ghcr.io"` | Image registry |
 | reports-server.config.etcd.image.repository | string | `"nirmata/etcd"` | Image repository |
-| reports-server.config.etcd.image.tag | string | `"v3.5.18-cve-free"` | Image tag |
+| reports-server.config.etcd.image.tag | string | `"3.6.16-hardened"` | Image tag |
 | reports-server.config.etcd.imagePullSecrets | list | `[]` | Image pull secrets |
 | reports-server.config.etcd.enabled | bool | `true` |  |
 | reports-server.config.etcd.endpoints | string | `nil` |  |
@@ -894,6 +894,8 @@ The chart values are organised per component.
 | reports-server.config.etcd.autoCompaction.retention | string | `"30m"` | Auto-compaction retention (e.g., 30m for 30 minutes, 1h for 1 hour) |
 | reports-server.config.etcd.nodeSelector | object | `{}` |  |
 | reports-server.config.etcd.tolerations | list | `[]` |  |
+| reports-server.config.etcd.podSecurityContext | object | `{"fsGroup":65532,"runAsGroup":65532,"runAsNonRoot":true,"runAsUser":65532}` | Pod-level security context for etcd pods Applies to all containers in the pod (e.g. fsGroup, runAsUser, sysctls) runAsUser/runAsGroup are set explicitly (rather than relying on the image's default user) so kubelet can verify non-root without introspecting the image - otherwise an image with a non-numeric USER (e.g. "nonroot") fails admission with "cannot verify user is non-root". |
+| reports-server.config.etcd.securityContext | object | See [values.yaml](values.yaml) | Container-level security context for the etcd container |
 | reports-server.config.db.secretCreation | bool | `false` | If set, a secret will be created with the database connection information. If this is set to true, secretName must be set. |
 | reports-server.config.db.secretName | string | `""` | If set, database connection information will be read from the Secret with this name. Overrides `db.host`, `db.name`, `db.user`, `db.password` and `db.readReplicaHosts`. |
 | reports-server.config.db.host | string | `"reports-server-cluster-rw.reports-server"` | Database host |
@@ -920,7 +922,7 @@ The chart values are organised per component.
 | reports-server.jobConfigurations.image.registry | string | `"reg.nirmata.io"` | Image registry |
 | reports-server.jobConfigurations.image.defaultRegistry | string | `"reg.nirmata.io"` |  |
 | reports-server.jobConfigurations.image.repository | string | `"nirmata/kubectl"` | Image repository |
-| reports-server.jobConfigurations.image.tag | string | `"1.35.0"` | Image tag Defaults to `latest` if omitted |
+| reports-server.jobConfigurations.image.tag | string | `"1.36.5-hardened"` | Image tag Defaults to `latest` if omitted |
 | reports-server.jobConfigurations.image.pullPolicy | string | `nil` | Image pull policy Defaults to image.pullPolicy if omitted |
 | reports-server.jobConfigurations.imagePullSecrets | list | `[]` | Image pull secrets |
 | reports-server.jobConfigurations.podSecurityContext | object | `{}` | Security context for the pod |
