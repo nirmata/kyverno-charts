@@ -67,6 +67,108 @@ upgrade:
   # -- Upgrading from v2 to v3 is not allowed by default, set this to true once changes have been reviewed.
   fromV2: false
 
+  # -- Installing or upgrading is blocked when namespaced policies (`NamespacedValidatingPolicy`,
+  # `NamespacedImageValidatingPolicy`, `NamespacedDeletingPolicy`) exist on the cluster while `features.namespacedPolicies.enabled` is false.
+  # Setting this to true does not restore enforcement, it only acknowledges that those policies are not
+  # enforced. Set `features.namespacedPolicies.enabled` to true to keep enforcing them.
+  # This disables both the render-time check and the `namespacedPolicyCheck` hook Job.
+  acknowledgeNamespacedPoliciesNotEnforced: false
+
+  namespacedPolicyCheck:
+
+    # -- Enable the pre-install/pre-upgrade hook Job that checks for namespaced policies when they are
+    # disabled. This is a second, server-side check for GitOps tools that honor Helm hooks; it is
+    # independent from the render-time `lookup` check, which some GitOps tools and
+    # `helm template`/`--dry-run` do not evaluate against a live cluster.
+    enabled: true
+
+    # -- Seconds after the hook Job finishes before it (and its Pod) are auto-deleted.
+    # A failed Job's logs stay available until then. Set to 0 or null to keep it indefinitely.
+    ttlSecondsAfterFinished: 300
+
+    # -- Maximum seconds the hook Job may run before it is failed, so a stalled or
+    # unreachable API server can't hang the install/upgrade. Set to 0 or null to disable.
+    activeDeadlineSeconds: 120
+
+    image:
+      # -- (string) Image registry
+      registry: ~
+      defaultRegistry: reg.nirmata.io
+      # -- (string) Image repository
+      repository: nirmata/kyverno-cli
+      # -- (string) Image tag
+      # Defaults to appVersion in Chart.yaml if omitted
+      tag: ~
+      # -- (string) Image pull policy
+      pullPolicy: IfNotPresent
+
+    # -- Image pull secrets
+    imagePullSecrets: []
+    # - name: secretName
+
+    # -- Security context for the pod
+    podSecurityContext: {}
+
+    # -- Node labels for pod assignment. Overrides `global.nodeSelector` when non-empty. When empty, the default is `kubernetes.io/os: linux`.
+    nodeSelector: {}
+
+    # -- List of node taints to tolerate
+    tolerations: []
+
+    # -- Pod anti affinity constraints.
+    podAntiAffinity: {}
+
+    # -- Pod affinity constraints.
+    podAffinity: {}
+
+    # -- Pod labels.
+    podLabels: {}
+
+    # -- Pod annotations.
+    podAnnotations: {}
+
+    # -- Node affinity constraints.
+    nodeAffinity: {}
+
+    # -- Security context for the hook container
+    securityContext:
+      runAsUser: 65534
+      runAsGroup: 65534
+      runAsNonRoot: true
+      privileged: false
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities:
+        drop:
+          - ALL
+      seccompProfile:
+        type: RuntimeDefault
+
+    podResources:
+      # -- Pod resource limits
+      limits:
+        cpu: 100m
+        memory: 256Mi
+      # -- Pod resource requests
+      requests:
+        cpu: 10m
+        memory: 64Mi
+
+    serviceAccount:
+      # -- Toggle automounting of the ServiceAccount.
+      # When set to false, a projected service account token is used instead
+      # which provides time-limited and audience-bound tokens for improved security.
+      automountServiceAccountToken: true
+
+      # -- Projected service account token configuration (only used when automountServiceAccountToken is false)
+      projectedServiceAccountToken:
+        # -- Token expiration time in seconds.
+        # The kubelet will request a new token before the token expires.
+        expirationSeconds: 3600
+        # -- Audience for the projected service account token.
+        # If not set, the token will have no audience restriction.
+        audience: ""
+
 apiVersionOverride:
   # -- (string) Override api version used to create `PodDisruptionBudget`` resources.
   # When not specified the chart will check if `policy/v1/PodDisruptionBudget` is available to
@@ -815,6 +917,11 @@ features:
       - PolicySkipped
       # - PolicyViolation
       # - PolicyError
+  namespacedPolicies:
+    # -- Enables namespaced policies (NamespacedValidatingPolicy, NamespacedImageValidatingPolicy
+    # and NamespacedDeletingPolicy).
+    # Disabled by default because namespaced policies are authored by namespace tenants; enable only if your cluster uses them.
+    enabled: false
   policyExceptions:
     # -- Enables the feature
     enabled: false
@@ -2520,7 +2627,7 @@ reports-server:
         # -- Image repository
         repository: nirmata/etcd
         # -- Image tag
-        tag: 3.6.13-hardened
+        tag: 3.6.16-hardened
 
       # -- Image pull secrets
       imagePullSecrets: []
@@ -2678,7 +2785,7 @@ reports-server:
       repository: nirmata/kubectl
       # -- Image tag
       # Defaults to `latest` if omitted
-      tag: '1.36.2-hardened'
+      tag: '1.36.5-hardened'
       # -- (string) Image pull policy
       # Defaults to image.pullPolicy if omitted
       pullPolicy: IfNotPresent

@@ -209,6 +209,7 @@ spec:
               "globalContext"
               "httpCalls"
               "logging"
+              "namespacedPolicies"
               "omitEvents"
               "policyExceptions"
               "protectManagedResources"
