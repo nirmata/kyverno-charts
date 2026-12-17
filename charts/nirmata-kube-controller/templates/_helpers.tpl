@@ -2,6 +2,21 @@
 {{- printf "{\"auths\":{\"%s\":{\"auth\":\"%s\"}}}" .imageRegistry (printf "%s:%s" .registryUserName .registryPassword | b64enc) | b64enc }}
 {{- end }}
 
+{{/*
+controller.imagePullSecretName: the Secret the controller and otel-agent pods pull images with,
+or empty for none.
+  - createSecret: true  -> the chart creates the Secret (imagePullSecret.yaml) under
+                           global.imagePullSecretName, or nirmata-controller-registry-secret if unset.
+  - createSecret: false -> an existing Secret named by global.imagePullSecretName; unset means none.
+*/}}
+{{- define "controller.imagePullSecretName" -}}
+{{- if .Values.global.createSecret -}}
+{{- default "nirmata-controller-registry-secret" .Values.global.imagePullSecretName -}}
+{{- else -}}
+{{- .Values.global.imagePullSecretName | default "" -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "controller.metricsEndpointDomain" }}
 {{- $url := .Values.nirmataURL | default "wss://nirmata.io/tunnels" }}
 {{- $withoutProtocol := $url | trimPrefix "wss://" | trimPrefix "ws://" | trimPrefix "https://" | trimPrefix "http://" }}
