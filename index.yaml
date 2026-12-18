@@ -35198,6 +35198,19 @@ entries:
     version: 0.1.0
   nirmata-kube-controller:
   - apiVersion: v2
+    appVersion: v3.10.31
+    created: "2026-12-18T13:23:51.180738814Z"
+    description: A Helm chart for Kubernetes
+    digest: 11c524428d495149706000678d1ebc2c5aa89d823fc4bbf0b5cf2f6055e7e6da
+    maintainers:
+    - name: Nirmata
+      url: https://nirmata.com/
+    name: nirmata-kube-controller
+    type: application
+    urls:
+    - https://github.com/nirmata/kyverno-charts/releases/download/nirmata-kube-controller-0.3.23/nirmata-kube-controller-0.3.23.tgz
+    version: 0.3.23
+  - apiVersion: v2
     appVersion: v3.10.29
     created: "2026-12-03T10:13:15.894567776Z"
     description: A Helm chart for Kubernetes
@@ -43495,4 +43508,4 @@ entries:
     urls:
     - https://github.com/nirmata/kyverno-charts/releases/download/venafi-adapter-v0.1.2/venafi-adapter-v0.1.2.tgz
     version: v0.1.2
-generated: "2026-12-18T13:21:40.545505399Z"
+generated: "2026-12-18T13:23:51.182619591Z"
