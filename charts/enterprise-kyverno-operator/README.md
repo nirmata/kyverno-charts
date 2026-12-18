@@ -194,6 +194,9 @@ syncPolicy:
 | image.pullSecrets.registry | string | `ghcr.io` | Registry hostname used in pull secret |
 | image.pullSecrets.username | string | `nil` | Registry username for pull secret |
 | image.pullSecrets.password | string | `nil` | Registry password for pull secret |
+| enablePreDeleteHook | bool | `true` | Run the pre-delete cleanup Job on `helm uninstall` |
+| preDeleteHookTimeoutSeconds | int | `180` | `activeDeadlineSeconds` for the pre-delete cleanup Job |
+| predeletehookimage | string | `ghcr.io/nirmata/kubectl:1.29.1` | Image for the pre-delete cleanup Job (must contain `kubectl` and `sh`); uses `image.pullSecrets` |
 | rbac.create | bool | `true` | Create RBAC resources |
 | rbac.operatorHasAdminPerms | bool | `false` | Use cluster-admin for operator RBAC |
 | rbac.serviceAccount.create | bool | `true` | Create service account |

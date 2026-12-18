@@ -13,6 +13,9 @@ globalAnnotations: {}
 enablePreDeleteHook: true
 # Timeout in seconds for the pre-delete cleanup job (default: 180 seconds / 3 minutes)
 preDeleteHookTimeoutSeconds: 180
+# Image for the pre-delete cleanup Job (needs kubectl and sh). Override to pull from a private/mirrored
+# registry; the Job uses the same pull secret as the operator (image.pullSecrets).
+predeletehookimage: ghcr.io/nirmata/kubectl:1.29.1
 
 replicaCount: 1
 
