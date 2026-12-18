@@ -36318,6 +36318,32 @@ entries:
   nirmata-kyverno-operator:
   - apiVersion: v2
     appVersion: v0.6.1
+    created: "2026-12-18T16:53:04.981154183Z"
+    dependencies:
+    - condition: crds.install
+      name: crds
+      repository: ""
+      version: 3.2.2
+    description: Helm Chart for Enterprise Kyverno Operator
+    digest: 7dc88a3491126bb3d765881f147bd2282970596bb6514059c8ff67ddc9ea2977
+    home: https://kyverno.io/
+    icon: https://github.com/kyverno/kyverno/raw/main/img/logo.png
+    keywords:
+    - kubernetes
+    - nirmata
+    - enterprise kyverno operator
+    - kyverno operator
+    kubeVersion: '>=1.20.0-0'
+    maintainers:
+    - name: Nirmata
+      url: https://nirmata.com/
+    name: nirmata-kyverno-operator
+    type: application
+    urls:
+    - https://github.com/nirmata/kyverno-charts/releases/download/nirmata-kyverno-operator-0.10.3/nirmata-kyverno-operator-0.10.3.tgz
+    version: 0.10.3
+  - apiVersion: v2
+    appVersion: v0.6.1
     created: "2026-12-18T13:21:40.543682766Z"
     dependencies:
     - condition: crds.install
@@ -43508,4 +43534,4 @@ entries:
     urls:
     - https://github.com/nirmata/kyverno-charts/releases/download/venafi-adapter-v0.1.2/venafi-adapter-v0.1.2.tgz
     version: v0.1.2
-generated: "2026-12-18T13:23:51.182619591Z"
+generated: "2026-12-18T16:53:04.983176456Z"
