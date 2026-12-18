@@ -1,0 +1,43 @@
+# Anthropic through an enterprise LLM gateway with workload identity whose OAuth
+# client ID and secret come from AWS Secrets Manager (no Kubernetes Secret), read
+# with IRSA, plus fixed gateway headers and a private CA for the gateway's TLS.
+nirmata:
+  auth: none
+serviceAccount:
+  annotations:
+    eks.amazonaws.com/role-arn: arn:aws:iam::123456789012:role/nirmata-agent-llm-gateway
+caBundle:
+  configMapName: corp-ca-bundle
+llm:
+  provider: anthropic
+  anthropic:
+    model: claude-sonnet-4-6
+    baseURL: https://llm-gateway.example.internal
+  identity:
+    enabled: true
+    tokenURL: https://login.microsoftonline.com/00000000-0000-0000-0000-000000000000/oauth2/v2.0/token
+    scopes:
+      - api://llm-gateway/.default
+    credentialSource:
+      type: awsSecretsManager
+      awsSecretsManager:
+        secretId: arn:aws:secretsmanager:us-east-1:123456789012:secret:llm-gateway-client-AbCdEf
+        region: us-east-1
+        allowedSecrets:
+          - namespace: team-b
+            region: us-east-1
+            secretId: llm/team-b-gateway-client
+            tokenURL: https://login.microsoftonline.com/00000000-0000-0000-0000-000000000000/oauth2/v2.0/token
+            boundOrigins:
+              - https://llm-gateway.example.internal
+    boundOrigins:
+      - https://llm-gateway.example.internal
+    headers:
+      X-Gateway-Team: platform
+tool:
+  credentials:
+    method: pat
+    pat:
+      secret:
+        name: github-token
+        key: token

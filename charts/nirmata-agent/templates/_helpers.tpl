@@ -71,6 +71,38 @@ Create the name of the service account to use
 {{- end }}
 
 {{/*
+Service account token, mounted explicitly so pods can set
+automountServiceAccountToken: false (restrict-automount-sa-token) and still reach
+the API server. Same sources and path as the kubelet's kube-api-access volume, so
+in-cluster clients find it unchanged; the bound token is still rotated by the kubelet.
+*/}}
+{{- define "go-nirmata-agent.saTokenVolume" -}}
+- name: kube-api-access
+  projected:
+    sources:
+      - serviceAccountToken:
+          path: token
+          expirationSeconds: 3607
+      - configMap:
+          name: kube-root-ca.crt
+          items:
+            - key: ca.crt
+              path: ca.crt
+      - downwardAPI:
+          items:
+            - path: namespace
+              fieldRef:
+                apiVersion: v1
+                fieldPath: metadata.namespace
+{{- end }}
+
+{{- define "go-nirmata-agent.saTokenVolumeMount" -}}
+- name: kube-api-access
+  mountPath: /var/run/secrets/kubernetes.io/serviceaccount
+  readOnly: true
+{{- end }}
+
+{{/*
 ToolConfig name. When tool.name is empty it defaults to <name>-<tool.type>, so
 the historical "nirmata-agent-github" default is preserved for GitHub while
 other providers (gitlab) get a matching, provider-neutral suffix.

@@ -58,6 +58,7 @@ spec:
         app.kubernetes.io/instance: {{ .Release.Name }}
     spec:
       serviceAccountName: {{ include "go-nirmata-agent.serviceAccountName" . }}
+      automountServiceAccountToken: false
       restartPolicy: Never
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
@@ -79,6 +80,8 @@ spec:
             capabilities:
               drop:
                 - ALL
+                {{- /* Covered by ALL; listed for policies that check for it by name. */}}
+                - NET_RAW
             readOnlyRootFilesystem: true
             runAsNonRoot: true
             runAsUser: 65532
@@ -96,10 +99,12 @@ spec:
             - name: manifests
               mountPath: /manifests
               readOnly: true
+            {{- include "go-nirmata-agent.saTokenVolumeMount" . | nindent 12 }}
       volumes:
         - name: manifests
           configMap:
             name: {{ include "go-nirmata-agent.fullname" . }}-resources
+        {{- include "go-nirmata-agent.saTokenVolume" . | nindent 8 }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

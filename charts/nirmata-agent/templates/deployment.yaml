@@ -21,6 +21,7 @@ spec:
       {{- end }}
     spec:
       serviceAccountName: {{ include "go-nirmata-agent.serviceAccountName" . }}
+      automountServiceAccountToken: false
       {{- with .Values.imagePullSecrets }}
       imagePullSecrets:
         {{- toYaml . | nindent 8 }}
@@ -34,6 +35,8 @@ spec:
             capabilities:
               drop:
                 - ALL
+                {{- /* Covered by ALL; listed for policies that check for it by name. */}}
+                - NET_RAW
             readOnlyRootFilesystem: true
             runAsNonRoot: true
             runAsUser: 65532
@@ -57,9 +60,42 @@ spec:
             {{- if .Values.tracing.enabled }}
             - --tracing-enabled
             {{- end }}
+            {{- /* The AWS Secrets Manager secrets LLMConfigs may read, each bound to a namespace, region,
+                   token endpoint and gateway origins: the chart's own LLMConfig's secret, plus any listed
+                   in allowedSecrets. Rendered as JSON, so no value can add an entry; the token URL as a
+                   SHA-256 digest, so it never appears in the Pod spec. */}}
+            {{- $llmVals := .Values.llm | default dict }}
+            {{- $idVals := $llmVals.identity | default dict }}
+            {{- $csVals := $idVals.credentialSource | default dict }}
+            {{- $smVals := $csVals.awsSecretsManager | default dict }}
+            {{- $smAllowed := list }}
+            {{- if and $llmVals.enabled $idVals.enabled (eq ($csVals.type | default "") "awsSecretsManager") $smVals.secretId $smVals.region $idVals.tokenURL }}
+            {{- $smAllowed = append $smAllowed (dict "namespace" .Release.Namespace "region" $smVals.region "secretId" $smVals.secretId "tokenURLSHA256" (sha256sum $idVals.tokenURL) "boundOrigins" ($idVals.boundOrigins | default list)) }}
+            {{- end }}
+            {{- range $i, $e := ($smVals.allowedSecrets | default list) }}
+            {{- if not (and (kindIs "map" $e) $e.namespace $e.region $e.secretId $e.tokenURL $e.boundOrigins) }}
+            {{- fail (printf "llm.identity.credentialSource.awsSecretsManager.allowedSecrets[%d] needs namespace, region, secretId, tokenURL and boundOrigins" $i) }}
+            {{- end }}
+            {{- $smAllowed = append $smAllowed (dict "namespace" $e.namespace "region" $e.region "secretId" $e.secretId "tokenURLSHA256" (sha256sum $e.tokenURL) "boundOrigins" $e.boundOrigins) }}
+            {{- end }}
+            {{- /* Linux caps one argument at 128 KiB; fail the render well before that. */}}
+            {{- if gt (len (toJson $smAllowed)) 65536 }}
+            {{- fail "llm.identity.credentialSource.awsSecretsManager.allowedSecrets is too large (over 64 KiB as JSON) to pass as a container argument" }}
+            {{- end }}
+            {{- with $smAllowed }}
+            {{- /* Kubernetes expands $(VAR) and collapses $$ in args: double every $ so the value arrives as rendered. */}}
+            - {{ printf "--llm-secrets-manager-allowed-secrets=%s" (toJson . | replace "$" "$$") | quote }}
+            {{- end }}
           {{- $tracingEnv := and .Values.tracing.enabled (or .Values.tracing.endpoint .Values.tracing.insecure .Values.tracing.serviceName) }}
-          {{- if or (include "go-nirmata-agent.nirmataAuthEnabled" .) $tracingEnv }}
+          {{- /* dig: an upgrade with --reuse-values from a chart without caBundle still renders. */}}
+          {{- $caBundle := dig "caBundle" "configMapName" "" (.Values | toYaml | fromYaml) }}
+          {{- if or (include "go-nirmata-agent.nirmataAuthEnabled" .) $tracingEnv $caBundle }}
           env:
+            {{- with $caBundle }}
+            {{- /* A directory: Go loads every PEM key in it beside the image's public roots. */}}
+            - name: SSL_CERT_DIR
+              value: /etc/nirmata-agent/ca-bundle
+            {{- end }}
             {{- if $tracingEnv }}
             {{- with .Values.tracing.endpoint }}
             - name: OTEL_EXPORTER_OTLP_ENDPOINT
@@ -114,9 +150,21 @@ spec:
           volumeMounts:
             - name: tmp
               mountPath: /tmp
+            {{- include "go-nirmata-agent.saTokenVolumeMount" . | nindent 12 }}
+            {{- if $caBundle }}
+            - name: ca-bundle
+              mountPath: /etc/nirmata-agent/ca-bundle
+              readOnly: true
+            {{- end }}
       volumes:
         - name: tmp
           emptyDir: {}
+        {{- include "go-nirmata-agent.saTokenVolume" . | nindent 8 }}
+        {{- with $caBundle }}
+        - name: ca-bundle
+          configMap:
+            name: {{ . | quote }}
+        {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

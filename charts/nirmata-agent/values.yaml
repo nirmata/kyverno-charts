@@ -64,6 +64,8 @@ jobConfigurations:
     capabilities:
       drop:
         - ALL
+        # Covered by ALL; listed for policies that check for it by name.
+        - NET_RAW
     seccompProfile:
       type: RuntimeDefault
 
@@ -79,6 +81,15 @@ resources:
   requests:
     cpu: 100m
     memory: 128Mi
+
+# Trust a private or corporate CA for the agent's outbound TLS (LLM gateway, token
+# endpoint, AWS endpoints behind TLS inspection). When set, the ConfigMap is mounted
+# read-only at /etc/nirmata-agent/ca-bundle and SSL_CERT_DIR points there; Go loads
+# every PEM key in it beside the image's public roots. The agent reads the roots once
+# at startup, so restart it after changing the ConfigMap. The git provider has its
+# own tool.tls.caBundleSecretRef.
+caBundle:
+  configMapName: ""
 
 # Logging configuration
 logging:
@@ -180,9 +191,7 @@ llm:
       name: ""
       key: "api-key"
   # Workload identity (OAuth2 client credentials) for anthropic or azure-openai.
-  # API PREVIEW: this chart version renders and validates spec.identity, but the
-  # LLM client rejects it until a Service Agent release with identity runtime
-  # support. When enabled, no API key is used (leave apiKey/secretRef unset);
+  # When enabled, no API key is used (leave apiKey/secretRef unset);
   # anthropic needs baseURL, and the baseURL/endpoint origin must be listed in
   # boundOrigins. See docs/configuration.md.
   identity:
@@ -191,7 +200,34 @@ llm:
     tokenURL: ""
     # e.g. ["api://llm-gateway/.default"]
     scopes: []
-    # Secrets in the release namespace holding the OAuth client ID and secret.
+    # Where the OAuth client ID and secret come from (same key as OttoFlow's
+    # agentExecutor.identity.oauth2ClientCredentials.credentialSource):
+    #   kubernetesSecret (default): the Secrets named by clientIDSecretRef and
+    #     clientSecretSecretRef below.
+    #   awsSecretsManager: a Secrets Manager secret whose JSON holds clientId and
+    #     clientSecret (or client_id and client_secret); nothing is stored in the
+    #     cluster. The agent reads it with IRSA or EKS Pod Identity on its
+    #     ServiceAccount (serviceAccount.annotations); EC2 instance metadata is
+    #     never used. Leave clientIDSecretRef/clientSecretSecretRef names empty.
+    credentialSource:
+      type: kubernetesSecret
+      awsSecretsManager:
+        # Secret name or ARN.
+        secretId: ""
+        # e.g. us-east-1
+        region: ""
+        # The agent reads a Secrets Manager secret only for an LLMConfig whose namespace,
+        # region, secretId and tokenURL match an allowed entry and whose boundOrigins are
+        # all listed in it, so an LLMConfig writer can send neither the client secret nor
+        # the token to an endpoint of their choosing. The chart's
+        # own LLMConfig is allowed automatically; list any other LLMConfig here, each
+        # field exactly as written in it, e.g.
+        #   - {namespace: team-b, region: us-east-1, secretId: llm/team-b-client,
+        #      tokenURL: "https://login.microsoftonline.com/<tenant>/oauth2/v2.0/token",
+        #      boundOrigins: ["https://llm-gateway.example.internal"]}
+        allowedSecrets: []
+    # Secrets in the release namespace holding the OAuth client ID and secret
+    # (credentialSource.type kubernetesSecret).
     clientIDSecretRef:
       name: ""
       key: "clientId"
@@ -202,6 +238,11 @@ llm:
     boundOrigins: []
     # Allow http tokenURL/origins for in-cluster *.svc / *.svc.cluster.local hosts.
     allowInClusterHTTP: false
+    # Fixed request headers the gateway needs beside the token (for example a team
+    # or routing label), sent only to boundOrigins. Values are stored in plain
+    # text in the LLMConfig: never put a credential here. Quote every value.
+    # e.g. {"X-Gateway-Team": "platform"}
+    headers: {}
   # Namespaces (besides the release namespace) whose Agents/Remediators may
   # reference this LLMConfig. Empty: any namespace may (unchanged behaviour).
   allowedNamespaces: []

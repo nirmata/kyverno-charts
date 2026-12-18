@@ -1,10 +1,10 @@
-# Azure OpenAI behind an in-cluster gateway with workload identity; http is
-# allowed only because the hosts are in-cluster Services.
-# API preview: needs a Service Agent release with identity runtime support.
+# Azure OpenAI behind an in-cluster gateway with workload identity. gollm always
+# calls Azure OpenAI over https, so the gateway origin is https; http is used only
+# for the in-cluster token endpoint, which allowInClusterHTTP permits.
 llm:
   provider: azure-openai
   azureOpenAI:
-    endpoint: http://llm-gateway.llm.svc.cluster.local:8080/openai
+    endpoint: https://llm-gateway.llm.svc.cluster.local:8443/openai
     deploymentName: gpt-4o
   identity:
     enabled: true
@@ -16,5 +16,5 @@ llm:
       name: llm-gw
       key: secret
     boundOrigins:
-      - http://llm-gateway.llm.svc.cluster.local:8080
+      - https://llm-gateway.llm.svc.cluster.local:8443
     allowInClusterHTTP: true

@@ -73,7 +73,13 @@ spec:
                             type: string
                           type: array
                         toolRef:
-                          description: ToolRef defines the reference to the tool configuration
+                          description: |-
+                            ToolRef is a reference to a ToolConfig for this action.
+                            The controller does not use it: all git operations for a Remediator,
+                            including CreatePR and CreateIssue, use spec.remediation.gitCredentials.
+                            Nirmata Control Hub reads the first action's toolRef to show which
+                            ToolConfig a Remediator uses, so when set it should name the same
+                            ToolConfig as gitCredentials.
                           properties:
                             apiVersion:
                               default: serviceagents.nirmata.io/v1alpha1
@@ -98,7 +104,6 @@ spec:
                           description: Type defines the type of action to perform
                           type: string
                       required:
-                      - toolRef
                       - type
                       type: object
                     type: array
