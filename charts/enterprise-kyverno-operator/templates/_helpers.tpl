@@ -83,6 +83,22 @@ Create the name of the service account to use
 {{/*
 Create secret to access container registry
 */}}
+{{/*
+enterprise-kyverno.imagePullSecretName: the Secret the operator and pre-delete hook pods pull with,
+or empty for none.
+  - pullSecrets.create: true  -> the chart creates the Secret (imagepullsecret.yaml, only when
+                                 username and password are set) under pullSecrets.name, or
+                                 image-pull-secret if unset.
+  - pullSecrets.create: false -> an existing Secret named by pullSecrets.name; unset means none.
+*/}}
+{{- define "enterprise-kyverno.imagePullSecretName" -}}
+{{- if .Values.image.pullSecrets.create -}}
+{{- default "image-pull-secret" .Values.image.pullSecrets.name -}}
+{{- else -}}
+{{- .Values.image.pullSecrets.name | default "" -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "imagePullSecret" }}
 {{- printf "{\"auths\": {\"%s\": {\"auth\": \"%s\"}}}" .Values.image.pullSecrets.registry (printf "%s:%s" .Values.image.pullSecrets.username .Values.image.pullSecrets.password | b64enc) | b64enc }}
 {{- end }}
