@@ -34,9 +34,9 @@ spec:
         {{- toYaml .Values.globalLabels| nindent 8 }}
         {{- end }}
     spec:
-      {{- if .Values.image.pullSecrets.create }}
-      imagePullSecrets: 
-      - name: {{ .Values.image.pullSecrets.name }}
+      {{- with include "enterprise-kyverno.imagePullSecretName" . }}
+      imagePullSecrets:
+      - name: {{ . }}
       {{- end }}
       serviceAccountName: {{ include "enterprise-kyverno.rbac.serviceAccountName" . }}
       securityContext:

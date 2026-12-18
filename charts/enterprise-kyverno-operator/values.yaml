@@ -25,7 +25,10 @@ image:
   pullPolicy: IfNotPresent
   pullSecrets:
     registry: ghcr.io
-    name: image-pull-secret
+    # Pull secret the operator and pre-delete hook pods use.
+    # create: true  -> the chart creates it from username/password; name defaults to image-pull-secret.
+    # create: false -> name of an existing dockerconfigjson Secret in the release namespace; empty = none.
+    name: ""
     create: false
     username:
     password:
