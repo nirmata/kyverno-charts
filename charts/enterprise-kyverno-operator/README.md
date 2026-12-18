@@ -189,8 +189,8 @@ syncPolicy:
 | image.repository | string | `ghcr.io/nirmata/nirmata-kyverno-operator` | Operator image repository |
 | image.tag | string | `nil` | Operator image tag (defaults to chart appVersion) |
 | image.pullPolicy | string | `IfNotPresent` | Image pull policy |
-| image.pullSecrets.create | bool | `false` | Create a pull secret |
-| image.pullSecrets.name | string | `image-pull-secret` | Pull secret name |
+| image.pullSecrets.create | bool | `false` | Create the pull secret from `username`/`password` (only rendered when both are set) |
+| image.pullSecrets.name | string | `""` | Pull secret the pods use. With `create: false`, the name of an existing Secret; with `create: true`, defaults to `image-pull-secret` |
 | image.pullSecrets.registry | string | `ghcr.io` | Registry hostname used in pull secret |
 | image.pullSecrets.username | string | `nil` | Registry username for pull secret |
 | image.pullSecrets.password | string | `nil` | Registry password for pull secret |
