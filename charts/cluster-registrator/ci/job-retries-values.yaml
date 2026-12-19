@@ -1,0 +1,6 @@
+# Registrator Job that retries in place and is re-run by Helm on every upgrade.
+registrator:
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+  restartPolicy: OnFailure
+  backoffLimit: 4

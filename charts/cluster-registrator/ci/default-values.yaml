@@ -1,0 +1,3 @@
+# Chart defaults (values.yaml) with no overrides. Once ci/ has values files,
+# `ct lint` lints only those, so this empty file keeps the default render covered.
+{}

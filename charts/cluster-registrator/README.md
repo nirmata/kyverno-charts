@@ -49,6 +49,26 @@ kubectl logs job/nirmata-cluster-registrator -n nirmata -f
 | proxy.noProxy | string | `""` | No|NO_PROXY required for connecting to clusters with Proxy |
 | tlsCert | string | `""` | No|TLS CERT to use for tunnel service connection |
 | controllerPerms | string | `read-write` | No| Whether registrator should install kube-controller with `read-write` or `read-only` permissions (for NPM) and `read-write-ndp` permissions (for NDP). Used as an additional gate to avoid providing privileges unintentionally. |
+| registrator.annotations | object | `{}` | No | Annotations to add to the `nirmata-cluster-registrator` Job |
+| registrator.restartPolicy | string | `Never` | No | Restart policy of the registrator pod, `Never` or `OnFailure` |
+| registrator.backoffLimit | int | `0` | No | Number of retries before the registrator Job is marked as failed |
+
+## Retrying the registration
+
+By default the registrator Job runs once and is marked as failed on the first error. To retry a
+failed registration, raise `registrator.backoffLimit`. Each retry runs in a new pod, which keeps the
+logs of every failed attempt; set `registrator.restartPolicy=OnFailure` to restart the container in
+the same pod instead:
+
+```console
+helm install cluster-registrator cluster-registrator/cluster-registrator --set cluster.name=<cluster-name> \
+  --set apiToken=<api-token> --set registrator.backoffLimit=4 --set registrator.restartPolicy=OnFailure
+```
+
+Kubernetes does not allow the pod template of an existing Job to change, so set
+`registrator.restartPolicy` when installing: changing it on an installed release makes
+`helm upgrade` fail with `field is immutable` until the `nirmata-cluster-registrator` Job is deleted.
+`registrator.backoffLimit` and `registrator.annotations` can be changed on upgrade.
 
 
 ## Maintainers
