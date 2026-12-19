@@ -18,6 +18,7 @@ rules:
   - remediators/status
   - remediators/finalizers
   - llmconfigs
+  - llmconfigs/status
   - remediationrecords
   - remediationrecords/status
   - toolconfigs

@@ -83,7 +83,7 @@
         "identity": {
           "type": "object",
           "additionalProperties": false,
-          "description": "Workload identity (OAuth2 client credentials) for anthropic or azure-openai. API preview: the LLM client rejects it until a Service Agent release with identity runtime support.",
+          "description": "Workload identity (OAuth2 client credentials) for anthropic or azure-openai.",
           "properties": {
             "enabled": { "type": "boolean" },
             "tokenURL": { "type": "string", "maxLength": 2048 },
@@ -91,6 +91,37 @@
               "type": "array",
               "maxItems": 16,
               "items": { "type": "string", "minLength": 1, "maxLength": 512 }
+            },
+            "credentialSource": {
+              "type": "object",
+              "additionalProperties": false,
+              "description": "Source of the OAuth client ID and secret.",
+              "properties": {
+                "type": { "type": "string", "enum": ["kubernetesSecret", "awsSecretsManager"] },
+                "awsSecretsManager": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "secretId": { "type": "string", "maxLength": 2048 },
+                    "region": { "type": "string", "maxLength": 64, "pattern": "^([a-z]{2,4}(-[a-z]+)+-[0-9]+)?$" },
+                    "allowedSecrets": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["namespace", "region", "secretId", "tokenURL", "boundOrigins"],
+                        "properties": {
+                          "namespace": { "type": "string", "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" },
+                          "region": { "type": "string", "pattern": "^[a-z]{2,4}(-[a-z]+)+-[0-9]+$" },
+                          "secretId": { "type": "string", "minLength": 1, "maxLength": 2048 },
+                          "tokenURL": { "type": "string", "minLength": 1, "maxLength": 2048 },
+                          "boundOrigins": { "type": "array", "minItems": 1, "items": { "type": "string", "minLength": 1 } }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
             },
             "clientIDSecretRef": {
               "type": "object",
@@ -114,7 +145,13 @@
               "description": "Origins (scheme://host[:port], no path, query or userinfo) the token may be sent to.",
               "items": { "type": "string", "maxLength": 512, "pattern": "^https?://[^/?#@\\s]+/?$" }
             },
-            "allowInClusterHTTP": { "type": "boolean" }
+            "allowInClusterHTTP": { "type": "boolean" },
+            "headers": {
+              "type": "object",
+              "maxProperties": 16,
+              "description": "Fixed request headers sent with the token, only to boundOrigins. Never put a credential here.",
+              "additionalProperties": { "type": "string" }
+            }
           }
         },
         "allowedNamespaces": {
@@ -124,6 +161,14 @@
           "description": "Namespaces besides the release namespace whose Agents/Remediators may reference this LLMConfig. Empty: any namespace (unchanged behaviour).",
           "items": { "type": "string", "maxLength": 63, "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$" }
         }
+      }
+    },
+    "caBundle": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "ConfigMap of PEM CA certificates trusted for outbound TLS, mounted with SSL_CERT_DIR.",
+      "properties": {
+        "configMapName": { "type": "string", "maxLength": 253 }
       }
     },
     "logging": {

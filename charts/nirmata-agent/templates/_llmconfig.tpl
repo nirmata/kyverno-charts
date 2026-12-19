@@ -7,6 +7,9 @@ the resources ConfigMap and the apply-resources hook Job applies it in place (re
 {{- if .Values.llm.enabled }}
 {{- $identity := .Values.llm.identity | default dict }}
 {{- $useIdentity := $identity.enabled }}
+{{- if and $identity.headers (not $useIdentity) }}
+{{- fail "llm.identity.headers requires llm.identity.enabled: the headers go only with the identity token" }}
+{{- end }}
 {{- if and $useIdentity (not (has .Values.llm.provider (list "anthropic" "azure-openai"))) }}
 {{- fail (printf "llm.identity is only supported for llm.provider \"anthropic\" or \"azure-openai\", not %q" .Values.llm.provider) }}
 {{- end }}
@@ -65,7 +68,6 @@ spec:
   {{- if $useIdentity }}
   {{- $cid := $identity.clientIDSecretRef | default dict }}
   {{- $csec := $identity.clientSecretSecretRef | default dict }}
-  # API preview: requires a Service Agent version with identity runtime support.
   identity:
     type: oauth2ClientCredentials
     oauth2ClientCredentials:
@@ -76,12 +78,26 @@ spec:
         - {{ . | quote }}
         {{- end }}
       {{- end }}
+      {{- $cs := $identity.credentialSource | default dict }}
+      {{- $csType := $cs.type | default "kubernetesSecret" }}
+      {{- if eq $csType "awsSecretsManager" }}
+      {{- if or $cid.name $csec.name }}
+      {{- fail "llm.identity.clientIDSecretRef and clientSecretSecretRef must be unset with llm.identity.credentialSource.type awsSecretsManager: the secret carries the client ID and secret" }}
+      {{- end }}
+      {{- $sm := $cs.awsSecretsManager | default dict }}
+      awsSecretsManager:
+        secretId: {{ required "llm.identity.credentialSource.awsSecretsManager.secretId is required when credentialSource.type is awsSecretsManager" $sm.secretId | quote }}
+        region: {{ required "llm.identity.credentialSource.awsSecretsManager.region is required when credentialSource.type is awsSecretsManager" $sm.region | quote }}
+      {{- else if eq $csType "kubernetesSecret" }}
       clientIDSecretRef:
         name: {{ required "llm.identity.clientIDSecretRef.name is required when llm.identity.enabled is true" $cid.name | quote }}
         key: {{ $cid.key | default "clientId" | quote }}
       clientSecretSecretRef:
         name: {{ required "llm.identity.clientSecretSecretRef.name is required when llm.identity.enabled is true" $csec.name | quote }}
         key: {{ $csec.key | default "clientSecret" | quote }}
+      {{- else }}
+      {{- fail (printf "llm.identity.credentialSource.type must be kubernetesSecret or awsSecretsManager, not %q" $csType) }}
+      {{- end }}
     {{- if not $identity.boundOrigins }}
     {{- fail "llm.identity.boundOrigins must list at least one origin when llm.identity.enabled is true" }}
     {{- end }}
@@ -91,6 +107,15 @@ spec:
       {{- end }}
     {{- if $identity.allowInClusterHTTP }}
     allowInClusterHTTP: true
+    {{- end }}
+    {{- with $identity.headers }}
+    headers:
+      {{- range $name, $value := . }}
+      {{- if not (kindIs "string" $value) }}
+      {{- fail (printf "llm.identity.headers.%s must be a string: quote the value" $name) }}
+      {{- end }}
+      {{ $name | quote }}: {{ $value | quote }}
+      {{- end }}
     {{- end }}
   {{- end }}
   {{- with .Values.llm.allowedNamespaces }}

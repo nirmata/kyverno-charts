@@ -171,11 +171,8 @@ spec:
                   Identity configures workload identity for the LLM provider: the agent
                   obtains a short-lived access token from an identity provider instead of
                   reading a static API key. Supported for the anthropic and azure-openai
-                  providers; the provider's apiKeySecretRef must then be absent.
-
-                  API preview: this version of Service Agent accepts and validates the
-                  field but does not use it yet. An LLMConfig with identity set fails LLM
-                  client creation until runtime support lands.
+                  providers; the provider's apiKeySecretRef must then be absent. The
+                  client ID and secret are read from their source before every token grant.
                 properties:
                   allowInClusterHTTP:
                     description: |-
@@ -197,14 +194,79 @@ spec:
                     minItems: 1
                     type: array
                     x-kubernetes-list-type: set
+                  headers:
+                    additionalProperties:
+                      description: |-
+                        IdentityHeaderValue is the value of a spec.identity.headers entry. The length bounds
+                        also keep the CEL rules on the map within the CRD cost budget.
+                      maxLength: 1024
+                      minLength: 1
+                      type: string
+                    description: |-
+                      Headers are fixed request headers the gateway requires beside the token,
+                      such as a team or routing label: header name to value. They are sent only
+                      on LLM requests to a bound origin, replacing any value the client set.
+                      Values are stored in plain text in this object: never put a credential here.
+                      Names the identity transport, Go or the provider clients set themselves
+                      (Authorization, X-Api-Key, Content-Type, Accept, User-Agent,
+                      Anthropic-Version, any Proxy- or X-Stainless- name and others) are refused,
+                      as is a name listed twice in any case. A value must be non-empty, with no
+                      leading or trailing space and no control characters other than an inner tab.
+                    maxProperties: 16
+                    type: object
+                    x-kubernetes-validations:
+                    - message: header names must be at most 256 characters
+                      rule: self.all(k, size(k) <= 256)
+                    - message: headers must not set a reserved header name
+                      rule: self.all(k, !(k.lowerAscii() in ['authorization', 'x-api-key',
+                        'api-key', 'cookie', 'host', 'content-length', 'content-type',
+                        'transfer-encoding', 'connection', 'keep-alive', 'upgrade',
+                        'te', 'trailer', 'accept-encoding', 'accept', 'user-agent',
+                        'anthropic-version', 'anthropic-beta', 'x-ms-client-request-id',
+                        'openai-organization', 'openai-project']) && !k.lowerAscii().startsWith('proxy-')
+                        && !k.lowerAscii().startsWith('x-stainless-'))
+                    - message: a header name must not be listed twice in any case
+                      rule: self.all(k, self.filter(j, j.lowerAscii() == k.lowerAscii()).size()
+                        == 1)
+                    - message: header values must have no leading or trailing space
+                      rule: self.all(k, self[k].trim() == self[k])
+                    - message: header names must be valid HTTP field names
+                      rule: self.all(k, k.matches(r'^[-!#$%&\x27*+.^_`|~0-9A-Za-z]+$'))
+                    - message: header values must have no control characters other
+                        than an inner tab
+                      rule: self.all(k, !self[k].matches(r'[\x00-\x08\x0a-\x1f\x7f]'))
                   oauth2ClientCredentials:
                     description: |-
                       OAuth2ClientCredentials configures the OAuth 2.0 client credentials
                       grant. Required when type is oauth2ClientCredentials.
                     properties:
+                      awsSecretsManager:
+                        description: |-
+                          AWSSecretsManager reads the client ID and secret from an AWS Secrets
+                          Manager secret instead of Kubernetes Secrets, so they never enter the
+                          cluster. It is read before every token grant, so a rotated secret takes
+                          effect at the next grant.
+                        properties:
+                          region:
+                            description: Region is the AWS region of the secret, for
+                              example us-east-1.
+                            maxLength: 64
+                            minLength: 1
+                            pattern: ^[a-z]{2,4}(-[a-z]+)+-[0-9]+$
+                            type: string
+                          secretId:
+                            description: SecretID is the secret's name or ARN.
+                            maxLength: 2048
+                            minLength: 1
+                            type: string
+                        required:
+                        - region
+                        - secretId
+                        type: object
                       clientIDSecretRef:
-                        description: ClientIDSecretRef selects the Secret key holding
-                          the OAuth client ID.
+                        description: |-
+                          ClientIDSecretRef selects the Secret key holding the OAuth client ID.
+                          Required, with clientSecretSecretRef, unless awsSecretsManager is set.
                         properties:
                           key:
                             description: Key is the key within the Secret.
@@ -223,8 +285,9 @@ spec:
                         - name
                         type: object
                       clientSecretSecretRef:
-                        description: ClientSecretSecretRef selects the Secret key
-                          holding the OAuth client secret.
+                        description: |-
+                          ClientSecretSecretRef selects the Secret key holding the OAuth client secret.
+                          Required, with clientIDSecretRef, unless awsSecretsManager is set.
                         properties:
                           key:
                             description: Key is the key within the Secret.
@@ -263,10 +326,17 @@ spec:
                         - message: tokenURL must be an absolute URL
                           rule: isURL(self)
                     required:
-                    - clientIDSecretRef
-                    - clientSecretSecretRef
                     - tokenURL
                     type: object
+                    x-kubernetes-validations:
+                    - message: set either clientIDSecretRef and clientSecretSecretRef,
+                        or awsSecretsManager, not both
+                      rule: '!has(self.awsSecretsManager) || !(has(self.clientIDSecretRef)
+                        || has(self.clientSecretSecretRef))'
+                    - message: clientIDSecretRef and clientSecretSecretRef are both
+                        required unless awsSecretsManager is set
+                      rule: has(self.awsSecretsManager) || (has(self.clientIDSecretRef)
+                        && has(self.clientSecretSecretRef))
                   type:
                     description: Type selects the identity mechanism.
                     enum:

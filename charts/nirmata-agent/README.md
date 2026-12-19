@@ -13,6 +13,7 @@ For installation, refer to the [documentation](https://docs.nirmata.io/docs/agen
 | `replicaCount` | Number of controller replicas | `1` |
 | `image.repository` | Container image repository | `reg.nirmata.io/nirmata/go-nirmata-agent` |
 | `image.pullPolicy` | Image pull policy | `IfNotPresent` |
+| `caBundle.configMapName` | ConfigMap of PEM CA certificates trusted for the agent's outbound TLS (LLM gateway, token endpoint, AWS); mounted at `/etc/nirmata-agent/ca-bundle` with `SSL_CERT_DIR`. Restart the agent after changing it | `""` |
 | `logging.verbosity` | Log verbosity level (0=info, 1=audit+info, 2=debug+audit+info) | `0` |
 | `logging.enableAudit` | Enable audit logging (equivalent to verbosity >= 1) | `false` |
 | `logging.format` | Log output format: `text` (human-readable) or `json` (one JSON object per line, klog included) | `text` |
@@ -43,13 +44,17 @@ For installation, refer to the [documentation](https://docs.nirmata.io/docs/agen
 | `llm.anthropic.secretRef.name` | Secret containing the Anthropic API key | `""` |
 | `llm.anthropic.secretRef.key` | Key within that secret | `api-key` |
 | `llm.anthropic.apiKey` | Inline Anthropic API key; the chart creates the Secret | `""` |
-| `llm.identity.enabled` | Use workload identity (OAuth2 client credentials) instead of an API key; `anthropic` or `azure-openai` only. **API preview**: the LLM client rejects it until a release with identity runtime support | `false` |
+| `llm.identity.enabled` | Use workload identity (OAuth2 client credentials) instead of an API key; `anthropic` or `azure-openai` only. | `false` |
 | `llm.identity.tokenURL` | Token endpoint, e.g. `https://login.microsoftonline.com/<tenant>/oauth2/v2.0/token` | `""` |
 | `llm.identity.scopes` | Scopes to request, e.g. `[api://llm-gateway/.default]` | `[]` |
+| `llm.identity.credentialSource.type` | Where the OAuth client ID and secret come from: `kubernetesSecret` (the two Secret refs below) or `awsSecretsManager` | `kubernetesSecret` |
+| `llm.identity.credentialSource.awsSecretsManager.secretId` / `.region` | Secrets Manager secret (name or ARN) whose JSON holds `clientId`/`clientSecret` (or `client_id`/`client_secret`), and its region. Read with IRSA or EKS Pod Identity (`serviceAccount.annotations`); instance metadata is never used | `""` / `""` |
+| `llm.identity.credentialSource.awsSecretsManager.allowedSecrets` | Other LLMConfigs whose Secrets Manager secret the agent may read, as `{namespace, region, secretId, tokenURL, boundOrigins}` objects; the first four match the LLMConfig exactly and its `boundOrigins` must all be listed. The chart's own LLMConfig is allowed automatically; any other is refused | `[]` |
 | `llm.identity.clientIDSecretRef.name` / `.key` | Secret (release namespace) holding the OAuth client ID | `""` / `clientId` |
 | `llm.identity.clientSecretSecretRef.name` / `.key` | Secret (release namespace) holding the OAuth client secret | `""` / `clientSecret` |
 | `llm.identity.boundOrigins` | Origins (`scheme://host[:port]`) the token may be sent to; must include the `baseURL`/`endpoint` origin | `[]` |
 | `llm.identity.allowInClusterHTTP` | Allow `http` token URL and origins for `*.svc` / `*.svc.cluster.local` hosts | `false` |
+| `llm.identity.headers` | Fixed request headers (name to quoted value) sent with the token, only to `boundOrigins`; never a credential. Reserved names such as `Authorization` or `Content-Type` are refused | `{}` |
 | `llm.allowedNamespaces` | Namespaces besides the release namespace that may reference this LLMConfig; empty allows any namespace | `[]` |
 
 #### Direct Anthropic API
