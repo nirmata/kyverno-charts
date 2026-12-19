@@ -42098,6 +42098,31 @@ entries:
         - name: EULA
           url: https://nirmata.com/eula/
     apiVersion: v2
+    appVersion: v0.2.42
+    created: "2026-12-19T07:54:15.663571249Z"
+    digest: 720d54f5fa21bf18e9b4c7db984c244a169641781c96ca16f8b97a1a59ef7060
+    home: https://nirmata.com/
+    keywords:
+    - kubernetes
+    - policy reports storage
+    - postgresql
+    kubeVersion: '>=1.16.0-0'
+    maintainers:
+    - email: support@nirmata.com
+      name: Nirmata
+      url: https://nirmata.com/
+    name: reports-server
+    sources:
+    - https://github.com/nirmata/reports-server
+    type: application
+    urls:
+    - https://github.com/nirmata/kyverno-charts/releases/download/reports-server-0.2.45/reports-server-0.2.45.tgz
+    version: 0.2.45
+  - annotations:
+      artifacthub.io/links: |
+        - name: EULA
+          url: https://nirmata.com/eula/
+    apiVersion: v2
     appVersion: v0.2.41
     created: "2026-12-15T12:01:48.239380633Z"
     digest: 140ccc89cfcd90a98e53f5381f0b8bb0d4ad5636bf5df60289e8e91575bf0670
@@ -43570,4 +43595,4 @@ entries:
     urls:
     - https://github.com/nirmata/kyverno-charts/releases/download/venafi-adapter-v0.1.2/venafi-adapter-v0.1.2.tgz
     version: v0.1.2
-generated: "2026-12-19T04:04:19.836086117Z"
+generated: "2026-12-19T07:54:15.665319171Z"
