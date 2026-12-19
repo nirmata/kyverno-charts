@@ -1123,7 +1123,7 @@ Kubernetes: `>=1.25.0-0`
 |  | grafana | 3.9.0 |
 | https://kyverno.github.io/api | kyverno-api | 0.0.1-alpha.2 |
 | https://nirmata.github.io/kyverno-charts | kyverno-notation-aws | 2.0.0 |
-| https://nirmata.github.io/kyverno-charts | reports-server | 0.2.44 |
+| https://nirmata.github.io/kyverno-charts | reports-server | 0.2.45 |
 | https://openreports.github.io/reports-api | openreports | 0.1.0 |
 
 ## Maintainers
