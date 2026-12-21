@@ -70,3 +70,7 @@
     -}}
   {{- end -}}
 {{- end -}}
+{{- $legacyReportsServer := default (dict) (index .Values "reports-server") -}}
+{{- if and $legacyReportsServer.install (not .Values.reportsServer.enabled) }}
+{{- fail "`reports-server.install` is no longer used to install reports-server (since chart 3.10). Set `reportsServer.enabled=true` instead, otherwise reports-server is not installed." }}
+{{- end }}
