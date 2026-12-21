@@ -34670,6 +34670,29 @@ entries:
     version: 3.0.5-rc7
   nirmata-agent:
   - apiVersion: v2
+    appVersion: v0.2.13
+    created: "2026-12-21T08:26:10.867103997Z"
+    dependencies:
+    - condition: crds.install
+      name: crds
+      repository: ""
+      version: 0.1.0
+    description: A Helm chart for Nirmata Service Agents
+    digest: 698f234af16712db836b7302e7b4e3c26051dede2c86b54e5bda092466de18b4
+    keywords:
+    - kubernetes
+    - serviceagents
+    - argocd
+    - remediation
+    maintainers:
+    - email: support@nirmata.com
+      name: Nirmata
+    name: nirmata-agent
+    type: application
+    urls:
+    - https://github.com/nirmata/kyverno-charts/releases/download/nirmata-agent-v0.2.13/nirmata-agent-v0.2.13.tgz
+    version: v0.2.13
+  - apiVersion: v2
     appVersion: v0.2.12
     created: "2026-12-19T04:04:19.83352396Z"
     dependencies:
@@ -43816,4 +43839,4 @@ entries:
     urls:
     - https://github.com/nirmata/kyverno-charts/releases/download/venafi-adapter-v0.1.2/venafi-adapter-v0.1.2.tgz
     version: v0.1.2
-generated: "2026-12-19T08:06:24.380259505Z"
+generated: "2026-12-21T08:26:10.868549989Z"
