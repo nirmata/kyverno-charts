@@ -20,8 +20,10 @@ global:
   # ImagePullSecret Configuration
   # Set to true to create the imagePullSecret, false to use an existing secret
   createSecret: false
-  # Name of the imagePullSecret to use (created or existing)
-  imagePullSecretName: nirmata-controller-registry-secret
+  # Name of the imagePullSecret the pods use (created or existing).
+  # createSecret: true  -> defaults to nirmata-controller-registry-secret when left empty.
+  # createSecret: false -> name of an existing Secret in `namespace`; leave empty for public images.
+  imagePullSecretName: ""
 
   # Credentials for the private container registry (required only if createSecret: true).
   registryUserName:
