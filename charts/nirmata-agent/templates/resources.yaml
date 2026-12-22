@@ -27,6 +27,7 @@ metadata:
   namespace: {{ .Release.Namespace }}
   labels:
     {{- include "go-nirmata-agent.labels" . | nindent 4 }}
+resource_changes: []
 data:
   {{- range $file, $m := $manifests }}
   {{ $file }}: |
@@ -46,6 +47,7 @@ metadata:
     helm.sh/hook-weight: "5"
     # The Job (not the CRs) is recreated per release; a failed one is kept for its logs.
     helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+resource_changes: []
 spec:
   backoffLimit: 3
   activeDeadlineSeconds: 300
