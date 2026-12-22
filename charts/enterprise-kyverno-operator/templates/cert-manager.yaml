@@ -18,7 +18,14 @@ spec:
   issuerRef:
     kind: Issuer
     name: kyverno-operator-selfsigned-issuer
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Always
   secretName: webhook-server-cert
+  usages:
+  - digital signature
+  - server auth
 ---
 apiVersion: cert-manager.io/v1
 kind: Issuer

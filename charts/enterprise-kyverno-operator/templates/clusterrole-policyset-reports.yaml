@@ -1,0 +1,42 @@
+{{- /*
+Read-only ClusterRole aggregated into the Kyverno reports controller (label
+rbac.kyverno.io/aggregate-to-reports-controller) for the built-in CEL policy sets that match resources it
+cannot read by default (celReportsRbac in _helpers/_policysets.tpl, e.g. the RBAC objects of
+rbac-best-practices-cel). Without it Kyverno reports those policies not ready (RBACPermissionsGranted=False)
+and does not background-scan them; admission enforcement is not affected.
+
+The kyverno-policies directory ships the same role (kyverno:reports-controller:<dir>). With
+policySet.allowReportsRbac=true the operator applies that one from the PolicySet, owns it and restores it, so
+this template renders nothing. With it off (the default) the operator has no ClusterRole permissions and skips
+the role, so Helm creates this one (a different name: the operator never touches a role it does not own).
+Needs rbac.create.
+*/ -}}
+{{- if and .Values.rbac.create (not (.Values.policySet | default dict).allowReportsRbac) }}
+{{- $resolved := include "enterprise-kyverno.resolvedPolicySets" . | fromYaml -}}
+{{- range $s := $resolved.sets }}
+{{- if and (eq $s.type "cel") $s.reportsRbac }}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: {{ printf "%s:kyverno-reports:%s" (include "enterprise-kyverno.fullname" $) $s.name | trunc 253 }}
+  labels:
+    rbac.kyverno.io/aggregate-to-reports-controller: "true"
+    app.kubernetes.io/instance: {{ $s.name }}
+    app.kubernetes.io/part-of: nirmata-kyverno-operator
+    {{- with $.Values.globalLabels }}
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- with $.Values.globalAnnotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+rules:
+  {{- range $group := keys $s.reportsRbac | sortAlpha }}
+  - apiGroups: [{{ $group | quote }}]
+    resources: {{ index $s.reportsRbac $group | toJson }}
+    verbs: ["get", "list", "watch"]
+  {{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
