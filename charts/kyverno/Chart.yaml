@@ -1,8 +1,8 @@
 apiVersion: v2
 type: application
 name: kyverno
-version: 3.8.12
-appVersion: v1.18.0-n4k.nirmata.11
+version: 3.8.13
+appVersion: v1.18.0-n4k.nirmata.12
 icon: https://github.com/kyverno/kyverno/raw/main/img/logo.png
 description: Kubernetes Native Policy Management
 keywords:
