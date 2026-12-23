@@ -2,7 +2,7 @@
 
 Kubernetes Native Policy Management
 
-![Version: 3.7.23](https://img.shields.io/badge/Version-3.7.23-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: v1.17.2-n4k.nirmata.28](https://img.shields.io/badge/AppVersion-v1.17.2--n4k.nirmata.28-informational?style=flat-square)
+![Version: 3.7.24](https://img.shields.io/badge/Version-3.7.24-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: v1.17.2-n4k.nirmata.29](https://img.shields.io/badge/AppVersion-v1.17.2--n4k.nirmata.29-informational?style=flat-square)
 
 ## About
 
