@@ -645,9 +645,9 @@ spec:
           readOnly: true
         {{- end }}
       hostNetwork: false
-      {{- if .Values.global.createSecret }}
+      {{- with include "controller.imagePullSecretName" . }}
       imagePullSecrets:
-      - name: {{ default "nirmata-controller-registry-secret" .Values.global.imagePullSecretName }}
+      - name: {{ . }}
       {{- end }}
       securityContext:
         seccompProfile:
@@ -855,9 +855,9 @@ spec:
         configMap:
           name: {{ if .Values.kubeController.customCaConfigMap }}{{ .Values.kubeController.customCaConfigMap }}{{ else }}nirmata-ca-cert{{ end }}
       {{- end }}
-      {{- if .Values.global.createSecret }}
+      {{- with include "controller.imagePullSecretName" . }}
       imagePullSecrets:
-      - name: {{ default "nirmata-controller-registry-secret" .Values.global.imagePullSecretName }}
+      - name: {{ . }}
       {{- end }}
       {{- if .Values.otelAgent.nodeSelector }}
       nodeSelector:
