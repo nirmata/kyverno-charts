@@ -1,0 +1,185 @@
+{{- /*
+  Optional NetworkPolicy for the kube-controller and otel-agent pods (networkPolicy in values.yaml).
+  It is rendered when networkPolicy.enabled is set and networkPolicy.nirmata.cidrs holds addresses, not
+  the placeholder (see controller.networkPolicyState in _helpers.tpl). Egress the pods need:
+  - DNS;
+  - the Kubernetes API server (the controller, the otel-agent's service discovery, and the tunnel Control
+    Hub uses to reach the API server);
+  - Nirmata Control Hub at nirmataURL (tunnel, gateway, registration API, metrics remote write), or the
+    proxy when proxy.httpsProxy / proxy.httpProxy is set: only to networkPolicy.nirmata.cidrs;
+  - in-cluster metrics: Kyverno's metrics Service (license data and the otel-agent's kyverno job), the
+    Kyverno operator pods, the Nirmata service agent, and the kubelets (container metrics).
+  A rule whose address list is empty allows its ports to any address, so DNS and the API server keep
+  working when their addresses are not given.
+*/}}
+{{- if eq (include "controller.networkPolicyState" .) "on" }}
+{{- $np := .Values.networkPolicy }}
+{{- $dns := $np.dns | default dict }}
+{{- $api := $np.apiServer | default dict }}
+{{- $nirmata := $np.nirmata | default dict }}
+{{- $inCluster := $np.inCluster | default dict }}
+{{- $kubelet := $np.kubelet | default dict }}
+{{- $ingress := $np.ingress | default dict }}
+{{- if not $nirmata.cidrs }}
+{{- fail "networkPolicy.nirmata.cidrs is empty: list the addresses the agent reaches Nirmata at (or the proxy's)" }}
+{{- end }}
+{{- range $key, $cidrs := dict "apiServer" ($api.cidrs | default list) "nirmata" $nirmata.cidrs "kubelet" ($kubelet.cidrs | default list) }}
+{{- if not (kindIs "slice" $cidrs) }}
+{{- fail (printf "networkPolicy.%s.cidrs must be a list of address ranges, such as [203.0.113.0/24]" $key) }}
+{{- end }}
+{{- range $cidrs }}
+{{- if not (regexMatch "^([0-9]{1,3}\\.){3}[0-9]{1,3}/[0-9]{1,2}$|^[0-9a-fA-F:]+/[0-9]{1,3}$" (toString .)) }}
+{{- fail (printf "networkPolicy.%s.cidrs: %q is not an address range such as 203.0.113.0/24" $key (toString .)) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- /*
+  Every configured port must be a number from 1 to 65535 (an empty string would render port 0). The
+  pattern refuses a leading zero: sprig `int` reads "0443" as octal (port 291).
+*/}}
+{{- range $key, $ports := dict "dns" ($dns.ports | default (list 53)) "apiServer" ($api.ports | default (list 443 6443)) "nirmata" ($nirmata.ports | default list) "inCluster" ($inCluster.ports | default list) "kubelet" ($kubelet.ports | default list) }}
+{{- if not (kindIs "slice" $ports) }}
+{{- fail (printf "networkPolicy.%s.ports must be a list of port numbers, such as [443]" $key) }}
+{{- end }}
+{{- range $ports }}
+{{- if or (not (regexMatch "^[1-9][0-9]{0,4}$" (toString .))) (gt (int .) 65535) }}
+{{- fail (printf "networkPolicy.%s.ports: %q is not a port number from 1 to 65535" $key (toString .)) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- /*
+  Nirmata ports: the configured ones plus the ports of nirmataURL (with the Deployment's default) and of
+  the proxies. A proxy without a scheme is read as http://, as Go's proxy handling does; a SOCKS proxy
+  without a port uses 1080.
+*/}}
+{{- $nirmataPorts := list }}
+{{- range ($nirmata.ports | default list) }}
+{{- $nirmataPorts = append $nirmataPorts (int .) }}
+{{- end }}
+{{- $proxy := .Values.proxy | default dict }}
+{{- range $idx, $value := (list (.Values.nirmataURL | default "wss://nirmata.io/tunnels") $proxy.httpsProxy $proxy.httpProxy) }}
+{{- if $value }}
+{{- $s := toString $value }}
+{{- if and (gt $idx 0) (not (contains "://" $s)) }}
+{{- $s = printf "http://%s" $s }}
+{{- end }}
+{{- $u := urlParse $s }}
+{{- $host := $u.host }}
+{{- if and (contains ":" $host) (not (hasSuffix "]" $host)) }}
+{{- $port := splitList ":" $host | last }}
+{{- if or (not (regexMatch "^[1-9][0-9]{0,4}$" $port)) (gt (int $port) 65535) }}
+{{- fail (printf "networkPolicy: the port of %q is not a number from 1 to 65535" $s) }}
+{{- end }}
+{{- $nirmataPorts = append $nirmataPorts (int $port) }}
+{{- else if has $u.scheme (list "wss" "https") }}
+{{- $nirmataPorts = append $nirmataPorts 443 }}
+{{- else if has $u.scheme (list "ws" "http") }}
+{{- $nirmataPorts = append $nirmataPorts 80 }}
+{{- else if has $u.scheme (list "socks5" "socks5h") }}
+{{- $nirmataPorts = append $nirmataPorts 1080 }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if not $nirmataPorts }}
+{{- fail "networkPolicy.nirmata.ports is empty and no port could be read from nirmataURL or the proxies: list the Nirmata ports" }}
+{{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: nirmata-kube-controller
+  namespace: {{ .Values.namespace }}
+  labels:
+    app.kubernetes.io/name: nirmata
+    app.kubernetes.io/instance: nirmata
+spec:
+  # The kube-controller (app=nirmata-kube-controller) and otel-agent (app=opentelemetry) pods only.
+  podSelector:
+    matchExpressions:
+    - key: app.kubernetes.io/instance
+      operator: In
+      values: ["nirmata"]
+    - key: app
+      operator: In
+      values: ["nirmata-kube-controller", "opentelemetry"]
+  policyTypes:
+  - Egress
+  {{- if $ingress.restrict }}
+  - Ingress
+  ingress:
+  # kube-controller liveness and readiness probes
+  - ports:
+    - port: 8081
+      protocol: TCP
+  {{- with $ingress.extraRules }}
+  {{- toYaml . | nindent 2 }}
+  {{- end }}
+  {{- end }}
+  egress:
+  # DNS
+  - ports:
+    {{- range ($dns.ports | default (list 53)) }}
+    - port: {{ int . }}
+      protocol: UDP
+    - port: {{ int . }}
+      protocol: TCP
+    {{- end }}
+    {{- with $dns.to }}
+    to:
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  # Kubernetes API server
+  - ports:
+    {{- range ($api.ports | default (list 443 6443)) }}
+    - port: {{ int . }}
+      protocol: TCP
+    {{- end }}
+    {{- with $api.cidrs }}
+    to:
+    {{- range . }}
+    - ipBlock:
+        cidr: {{ . | quote }}
+    {{- end }}
+    {{- end }}
+  # Nirmata Control Hub, or the proxy
+  - ports:
+    {{- range ($nirmataPorts | uniq) }}
+    - port: {{ . }}
+      protocol: TCP
+    {{- end }}
+    to:
+    {{- range $nirmata.cidrs }}
+    - ipBlock:
+        cidr: {{ . | quote }}
+    {{- end }}
+  # In-cluster metrics: Kyverno, the Kyverno operator, the Nirmata service agent
+  {{- with $inCluster.ports }}
+  - ports:
+    {{- range . }}
+    - port: {{ int . }}
+      protocol: TCP
+    {{- end }}
+    {{- with $inCluster.to }}
+    to:
+    {{- toYaml . | nindent 4 }}
+    {{- end }}
+  {{- end }}
+  # Kubelets (otel-agent container metrics)
+  {{- with $kubelet.ports }}
+  - ports:
+    {{- range . }}
+    - port: {{ int . }}
+      protocol: TCP
+    {{- end }}
+    {{- with $kubelet.cidrs }}
+    to:
+    {{- range . }}
+    - ipBlock:
+        cidr: {{ . | quote }}
+    {{- end }}
+    {{- end }}
+  {{- end }}
+  {{- with $np.extraEgress }}
+  {{- toYaml . | nindent 2 }}
+  {{- end }}
+{{- end }}
