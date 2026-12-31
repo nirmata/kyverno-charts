@@ -70,15 +70,33 @@ subjects:
   name: nirmata
   namespace: {{ .Values.namespace }}
 ---
+# Permissions of the nirmata ServiceAccount in the agent namespace. The kube-controller and Nirmata
+# Control Hub (through the controller's tunnel) act as this ServiceAccount; the otel-agent has its own
+# (nirmata-otel-agent, below). Reads of ConfigMaps, ServiceAccounts and Deployments come from the
+# cluster-wide `view` binding above; this Role adds only what `view` lacks (see the
+# `controller.namespaceRoleRules` helper in _helpers.tpl). It grants nothing on pods or other workloads.
+# rbac.namespaceRole in values.yaml adds Secret names and rules.
+#
+# The binding is not called nirmata:controller: that older RoleBinding bound the built-in `admin`
+# ClusterRole, and a RoleBinding's roleRef cannot be changed in place, so `helm upgrade` deletes the old
+# binding and creates this one.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: nirmata:controller-namespace
+  namespace: {{ .Values.namespace }}
+rules:
+{{ include "controller.namespaceRoleRules" . }}
+---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: nirmata:controller
+  name: nirmata:controller-namespace
   namespace: {{ .Values.namespace }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: admin
+  kind: Role
+  name: nirmata:controller-namespace
 subjects:
 - kind: ServiceAccount
   name: nirmata
@@ -438,6 +456,69 @@ subjects:
   name: nirmata
   namespace: {{ .Values.namespace }}
 ---
+# The otel-agent's own ServiceAccount, so the metrics collector does not hold the agent's token.
+# It gets only what the otel-agent-config scrape jobs and the wait-for-tenantid init container use.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "controller.otelAgentServiceAccount" . }}
+  namespace: {{ .Values.namespace }}
+---
+# Cluster-wide reads for the scrape jobs: kubernetes_sd node discovery (list/watch nodes), the
+# kubelet's /metrics/cadvisor (get nodes/metrics) and kubernetes_sd pod discovery for the Kyverno
+# operator job (list/watch pods; a ClusterRole because that namespace may not exist at install).
+# No labels: it is bound to the otel-agent ServiceAccount only.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: nirmata:otel-agent
+rules:
+- apiGroups: [""]
+  resources: ["nodes", "pods"]
+  verbs: ["list", "watch"]
+- apiGroups: [""]
+  resources: ["nodes/metrics"]
+  verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: nirmata:otel-agent
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: nirmata:otel-agent
+subjects:
+- kind: ServiceAccount
+  name: {{ include "controller.otelAgentServiceAccount" . }}
+  namespace: {{ .Values.namespace }}
+---
+# The wait-for-tenantid init container reads otel-agent-config by name.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: nirmata:otel-agent
+  namespace: {{ .Values.namespace }}
+rules:
+- apiGroups: [""]
+  resources: ["configmaps"]
+  resourceNames: ["otel-agent-config"]
+  verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: nirmata:otel-agent
+  namespace: {{ .Values.namespace }}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: nirmata:otel-agent
+subjects:
+- kind: ServiceAccount
+  name: {{ include "controller.otelAgentServiceAccount" . }}
+  namespace: {{ .Values.namespace }}
+---
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -645,9 +726,9 @@ spec:
           readOnly: true
         {{- end }}
       hostNetwork: false
-      {{- if .Values.global.createSecret }}
+      {{- with include "controller.imagePullSecretName" . }}
       imagePullSecrets:
-      - name: {{ default "nirmata-controller-registry-secret" .Values.global.imagePullSecretName }}
+      - name: {{ . }}
       {{- end }}
       securityContext:
         seccompProfile:
@@ -797,15 +878,23 @@ spec:
             echo "Not found yet, sleeping..."
             sleep 5
           done
+        # allowPrivilegeEscalation, capabilities and seccompProfile make it meet Pod Security
+        # "restricted", like the otel-agent container.
         securityContext:
           runAsUser: 1000
           runAsGroup: 3000
           runAsNonRoot: true
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          seccompProfile:
+            type: RuntimeDefault
         volumeMounts:
         - name: tmp-volume
           mountPath: /tmp
-      serviceAccountName: nirmata
-      serviceAccount: nirmata
+      serviceAccountName: {{ include "controller.otelAgentServiceAccount" . }}
+      serviceAccount: {{ include "controller.otelAgentServiceAccount" . }}
       containers:
       - name: otel-agent
         args:
@@ -855,9 +944,9 @@ spec:
         configMap:
           name: {{ if .Values.kubeController.customCaConfigMap }}{{ .Values.kubeController.customCaConfigMap }}{{ else }}nirmata-ca-cert{{ end }}
       {{- end }}
-      {{- if .Values.global.createSecret }}
+      {{- with include "controller.imagePullSecretName" . }}
       imagePullSecrets:
-      - name: {{ default "nirmata-controller-registry-secret" .Values.global.imagePullSecretName }}
+      - name: {{ . }}
       {{- end }}
       {{- if .Values.otelAgent.nodeSelector }}
       nodeSelector:
