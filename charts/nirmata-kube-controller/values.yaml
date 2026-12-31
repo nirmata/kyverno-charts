@@ -20,8 +20,10 @@ global:
   # ImagePullSecret Configuration
   # Set to true to create the imagePullSecret, false to use an existing secret
   createSecret: false
-  # Name of the imagePullSecret to use (created or existing)
-  imagePullSecretName: nirmata-controller-registry-secret
+  # Name of the imagePullSecret the pods use (created or existing).
+  # createSecret: true  -> defaults to nirmata-controller-registry-secret when left empty.
+  # createSecret: false -> name of an existing Secret in `namespace`; leave empty for public images.
+  imagePullSecretName: ""
 
   # Credentials for the private container registry (required only if createSecret: true).
   registryUserName:
@@ -81,6 +83,10 @@ kubeController:
   customCaConfigMap: ""
   # insecure enables insecure communication with the Nirmata service (skips TLS verification)
   insecure: false
+  # revisionHistoryLimit is how many old ReplicaSets the controller Deployment keeps. Each keeps the
+  # annotations and pod template of its revision. 0 (the default) deletes them once a rollout
+  # completes; helm rollback still works, kubectl rollout undo does not. A whole number up to 2147483647.
+  revisionHistoryLimit: 0
   # resources defines the resource requests and limits for the nirmata-kube-controller
   resources:
     requests:
@@ -160,6 +166,31 @@ serviceAccountToken: ""
 
 # Cluster onboarding token for registration
 clusterOnboardingToken: ""
+
+# rbac configures the Role the nirmata ServiceAccount gets in the agent namespace
+# (nirmata:controller-namespace). By default it holds only what the kube-controller and Nirmata
+# Control Hub use there: get on the controller's Secrets, and create, update and delete on ConfigMaps.
+# Reads come from the cluster-wide `view` binding.
+rbac:
+  namespaceRole:
+    # extraRules appends Kubernetes PolicyRules to the Role, as given. Use it for Control Hub features
+    # that need more access in the agent namespace, for example:
+    #   extraRules:
+    #   # Terminal: per-user ServiceAccount tokens
+    #   - apiGroups: [""]
+    #     resources: ["serviceaccounts/token"]
+    #     verbs: ["create"]
+    #   # Venafi custom policy: Venafi Secrets, the controller Secret and ImageKeys
+    #   - apiGroups: [""]
+    #     resources: ["secrets"]
+    #     verbs: ["get", "create", "update"]
+    #   - apiGroups: ["security.nirmata.io"]
+    #     resources: ["imagekeys"]
+    #     verbs: ["get", "create", "update", "delete"]
+    # Both examples widen the ServiceAccount's access considerably: creating ServiceAccount tokens lets
+    # it act as any ServiceAccount in the namespace, and Secrets access without resourceNames covers
+    # every Secret there.
+    extraRules: []
 
 # features enables or disables specific features while installing kube-controller.
 # features:
