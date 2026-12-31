@@ -20,8 +20,10 @@ global:
   # ImagePullSecret Configuration
   # Set to true to create the imagePullSecret, false to use an existing secret
   createSecret: false
-  # Name of the imagePullSecret to use (created or existing)
-  imagePullSecretName: nirmata-controller-registry-secret
+  # Name of the imagePullSecret the pods use (created or existing).
+  # createSecret: true  -> defaults to nirmata-controller-registry-secret when left empty.
+  # createSecret: false -> name of an existing Secret in `namespace`; leave empty for public images.
+  imagePullSecretName: ""
 
   # Credentials for the private container registry (required only if createSecret: true).
   registryUserName:
@@ -161,6 +163,26 @@ serviceAccountToken: ""
 # Cluster onboarding token for registration
 clusterOnboardingToken: ""
 
+# tunnelCredential is an optional per-cluster credential the kube-controller presents when it registers
+# with the Nirmata tunnel, in env NIRMATA_TUNNEL_CREDENTIAL from the `credential` key of a Secret in
+# `namespace`. The controller sends it only to the tunnel; give Nirmata only its SHA-256, which the install notes
+# print the command for. See the README section "Helm chart: tunnel registration credential".
+tunnelCredential:
+  # enabled creates or uses the Secret and passes it to the controller. Off by default.
+  enabled: false
+  # secretName is the Secret the chart creates and keeps. On install it holds a random 32-byte value
+  # (base64url, no padding); `helm upgrade` keeps the value; `helm uninstall` leaves the Secret in place.
+  secretName: nirmata-tunnel-credential
+  # value sets the credential instead of generating it (text, at least 32 bytes, random). It is written to the
+  # Secret above and left out of the nirmata.io/helm annotation on the Deployment.
+  value: ""
+  # existingSecret names a Secret you manage in `namespace`, with the credential under the key
+  # `credential`. The chart then creates no Secret. Do not set it together with value.
+  # GitOps installs (Argo CD and others that render with `helm template`) must set existingSecret or
+  # value: the chart cannot read the cluster there, so it fails rather than generate a new value on
+  # every render.
+  existingSecret: ""
+
 # features enables or disables specific features while installing kube-controller.
 # features:
 #   policyExceptions:
@@ -188,6 +210,100 @@ kyvernoCleanup:
     # (features.policyExceptions.enabled, which defaults to readWriteMode). It has no effect if
     # Kyverno is installed with cleanupController.rbac.create=false.
     enabled: true
+
+# rbac configures the Role the nirmata ServiceAccount gets in the agent namespace
+# (nirmata:controller-namespace). The kube-controller and Nirmata Control Hub (through the controller's
+# tunnel) act as this ServiceAccount; the otel-agent runs as its own nirmata-otel-agent ServiceAccount.
+# By default the Role holds only what they use there: get on the Secrets the controller reads at
+# start-up, and create/update/delete on ConfigMaps. Reads of ConfigMaps, ServiceAccounts and Deployments
+# come from the cluster-wide `view` binding.
+rbac:
+  namespaceRole:
+    # extraSecretNames lists more Secrets in the agent namespace that the controller may read. At start-up
+    # it reads every Secret listed under the nirmata ServiceAccount's `.secrets`, so add any Secret your
+    # platform adds there. Controller images up to v3.10.32 stop at start-up if one of them cannot be read.
+    extraSecretNames: []
+    # extraRules appends Kubernetes PolicyRules to the Role, for example:
+    #   extraRules:
+    #   - apiGroups: [""]
+    #     resources: ["events"]
+    #     verbs: ["create"]
+    # The chart refuses to render:
+    # - with any verb, reads included: resource "*"; any rule on secrets (add Secret names to
+    #   extraSecretNames instead, which grants get on those names only); pods/exec, pods/attach,
+    #   pods/portforward, pods/proxy, pods/ephemeralcontainers, services/proxy and serviceaccounts/token,
+    #   also written as pods/*, services/*, serviceaccounts/* or with the parent "*";
+    # - create, update, patch, delete, deletecollection or "*" on pods (and their subresources),
+    #   podtemplates, replicationcontrollers, deployments, replicasets, statefulsets, daemonsets, jobs,
+    #   cronjobs, any */scale, the pod-creating resources of common operators (OpenShift deploymentconfigs,
+    #   buildconfigs and builds, Shipwright buildruns, Argo workflows, cronworkflows and rollouts, Tekton
+    #   taskruns and pipelineruns, KubeVirt virtualmachines and virtualmachineinstances), roles,
+    #   rolebindings, clusterroles, clusterrolebindings and NetworkPolicies (any resource named
+    #   *networkpolicies), and those verbs on API group "*". The chart cannot know every custom resource
+    #   whose controller creates pods: check before adding a write rule on one;
+    # - the verbs escalate, bind and impersonate, and the verb "*", which includes them (list the verbs).
+    extraRules: []
+
+# networkPolicy adds a NetworkPolicy for the kube-controller and otel-agent pods of this chart (not for
+# other workloads in the namespace). It takes effect only where the cluster's network plugin enforces
+# NetworkPolicy. A NetworkPolicy matches IP addresses and ports, not host names: it cannot name the Nirmata
+# Control Hub host, and a managed API server's addresses can change, so "restricted" needs addresses you
+# know to be stable. Write ports as plain numbers (443): YAML reads an unquoted 0443 as octal (291).
+networkPolicy:
+  # enabled renders the policy. It also needs nirmata.cidrs to hold addresses, not the placeholder.
+  enabled: false
+  dns:
+    # ports: cluster DNS, UDP and TCP.
+    ports: [53]
+    # to: the cluster DNS pods. Empty allows the DNS ports to any address (for example with NodeLocal
+    # DNSCache, or a DNS service with other labels). Policies apply after the DNS Service address is
+    # translated, so these are the DNS pods' ports: on OpenShift (pods in openshift-dns, port 5353) add
+    # 5353 to ports and select those pods, or set to: [].
+    to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: kube-system
+      podSelector:
+        matchLabels:
+          k8s-app: kube-dns
+  apiServer:
+    # ports: the Kubernetes API server. Policies apply after the `kubernetes` Service address is translated,
+    # so these are the endpoint ports (kubectl get endpoints kubernetes -n default).
+    ports: [443, 6443]
+    # cidrs: the API server endpoint addresses. Empty allows the ports above to any address, so the API
+    # server keeps working when its addresses change. Where the API server listens on a Nirmata port
+    # (443 on most managed clusters), that port is then open to any address too; list the endpoint
+    # addresses here to keep it limited.
+    cidrs: []
+  nirmata:
+    # ports: Nirmata Control Hub (tunnel, gateway, API and metrics). The ports of nirmataURL,
+    # proxy.httpsProxy and proxy.httpProxy are added automatically (a proxy without a scheme is read as
+    # http://, so host:port adds that port; a socks5:// proxy without a port adds 1080).
+    ports: [443]
+    # cidrs: the only addresses the pods may reach on the ports above: the Nirmata SaaS addresses by
+    # default; Private Edition lists the addresses of its Control Hub; with a proxy, list the proxy's.
+    # PLACEHOLDER: the Nirmata SaaS address list is not published yet. While this list holds
+    # PENDING-NIRMATA-SAAS-ADDRESSES no NetworkPolicy is rendered, even with enabled: true.
+    cidrs:
+    - PENDING-NIRMATA-SAAS-ADDRESSES
+  inCluster:
+    # ports: in-cluster metrics the controller and the otel-agent read: Kyverno (8000), the Kyverno operator
+    # (8080) and the Nirmata service agent (8443).
+    ports: [8000, 8080, 8443]
+    # to: where those pods are. The default is every pod in the cluster; empty allows any address.
+    to:
+    - namespaceSelector: {}
+  kubelet:
+    # ports: the kubelets the otel-agent scrapes for container metrics.
+    ports: [10250]
+    # cidrs: the node addresses. Empty allows the port to any address.
+    cidrs: []
+  # extraEgress appends NetworkPolicyEgressRules, rendered as written (their ports are not checked).
+  extraEgress: []
+  ingress:
+    # restrict also limits ingress to these pods: only the kube-controller health port (8081) plus extraRules.
+    restrict: false
+    extraRules: []
 
 # readWriteMode determines whether the nirmata-kube-controller operates in read-write mode or read-only mode.
 # When set to `true`, the controller can make changes to the CR. When `false`, it operates in a read-only manner.
