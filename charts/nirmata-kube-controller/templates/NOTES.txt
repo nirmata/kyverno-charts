@@ -8,3 +8,15 @@ AppVersion:    {{ .Chart.AppVersion }}
 Verify the deployment:
   kubectl -n {{ .Release.Namespace }} get pods
   kubectl -n {{ .Release.Namespace }} rollout status deploy/nirmata-kube-controller
+{{- $npState := include "controller.networkPolicyState" . }}
+{{- if eq $npState "placeholder" }}
+
+NetworkPolicy: not created. networkPolicy.enabled is true, but networkPolicy.nirmata.cidrs still holds
+the placeholder PENDING-NIRMATA-SAAS-ADDRESSES. Set it to the addresses the agent reaches Nirmata at
+(Private Edition: your Control Hub's addresses; with a proxy: the proxy's).
+{{- else if and (eq $npState "on") (not (dig "apiServer" "cidrs" list .Values.networkPolicy)) }}
+
+NetworkPolicy: networkPolicy.apiServer.cidrs is empty, so the API server ports are open to any address.
+Where the API server listens on a Nirmata port such as 443, set it to the API server endpoint addresses
+(kubectl get endpoints kubernetes -n default) to keep that port limited to networkPolicy.nirmata.cidrs.
+{{- end }}
