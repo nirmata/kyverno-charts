@@ -2,6 +2,21 @@
 {{- printf "{\"auths\":{\"%s\":{\"auth\":\"%s\"}}}" .imageRegistry (printf "%s:%s" .registryUserName .registryPassword | b64enc) | b64enc }}
 {{- end }}
 
+{{/*
+controller.imagePullSecretName: the Secret the controller and otel-agent pods pull images with,
+or empty for none.
+  - createSecret: true  -> the chart creates the Secret (imagePullSecret.yaml) under
+                           global.imagePullSecretName, or nirmata-controller-registry-secret if unset.
+  - createSecret: false -> an existing Secret named by global.imagePullSecretName; unset means none.
+*/}}
+{{- define "controller.imagePullSecretName" -}}
+{{- if .Values.global.createSecret -}}
+{{- default "nirmata-controller-registry-secret" .Values.global.imagePullSecretName -}}
+{{- else -}}
+{{- .Values.global.imagePullSecretName | default "" -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "controller.metricsEndpointDomain" }}
 {{- $url := .Values.nirmataURL | default "wss://nirmata.io/tunnels" }}
 {{- $withoutProtocol := $url | trimPrefix "wss://" | trimPrefix "ws://" | trimPrefix "https://" | trimPrefix "http://" }}
@@ -158,4 +173,144 @@ subresource that a given CRD does not define is harmless in RBAC.
   watchVersions: [v2beta1, v2]
 - group: policies.kyverno.io
   watchVersions: []
+{{- end -}}
+{{/*
+controller.namespaceRoleRules renders the rules of the nirmata:controller-namespace Role, the
+permissions of the nirmata ServiceAccount in the agent namespace:
+
+- get on the Secrets the controller reads at start-up: the token Secret its ServiceAccount lists
+  (nirmata-sa-secret, controllers/kubecontroller/account.go), the API token Secret (apiTokenSecret,
+  main.go getAPIToken) and the Nirmata service account token Secret (main.go getServiceAccountToken),
+  plus rbac.namespaceRole.extraSecretNames;
+- create/update/delete on ConfigMaps: the report cache shards (controllers/reports/store.go, dynamic
+  names), the labels the controller writes into otel-agent-config (controllers/kubecontroller/cluster.go)
+  and Control Hub's cluster metadata ConfigMap. get/list/watch come from the `view` binding;
+- rbac.namespaceRole.extraRules.
+
+An extra rule fails the render if it would let the ServiceAccount reach into pods, mint tokens,
+read Secrets, or create, change or delete pods, other workloads, RBAC or NetworkPolicies:
+- with any verb (reads included): resource "*"; any Secrets rule (Secrets are granted only through
+  extraSecretNames, get by name); pods/exec, pods/attach, pods/portforward, pods/proxy,
+  pods/ephemeralcontainers, services/proxy and serviceaccounts/token, also as pods/*, services/*,
+  serviceaccounts/* or under the parent "*". `get` matters too: some API servers authorize a websocket
+  exec or attach with `get`;
+- a write or delete verb (create, update, patch, delete, deletecollection, "*") on one of $forbidden
+  (or a subresource of one), on any scale subresource (a name ending in /scale), or on API group "*".
+  $forbidden holds the Kubernetes workloads and RBAC, plus the pod-creating resources of common
+  operators (OpenShift DeploymentConfigs and builds, Argo Workflows and Rollouts, Tekton runs,
+  KubeVirt virtual machines). It cannot know every custom resource whose controller creates pods;
+- a write or delete verb on NetworkPolicies (any resource named *networkpolicies, such as Cilium's or
+  Calico's): they would let the ServiceAccount lift the chart's NetworkPolicy;
+- the verbs escalate, bind or impersonate on anything, and the verb "*", which includes them.
+nonResourceURLs are not valid in a Role. Resource names are compared in lower case.
+*/}}
+{{- define "controller.namespaceRoleRules" -}}
+{{- $rbac := .Values.rbac | default dict }}
+{{- $nsRole := get $rbac "namespaceRole" | default dict }}
+{{- $secretNames := list "nirmata-sa-secret" (.Values.apiTokenSecret | default "nirmata-api-token") "nirmata-service-account-token" }}
+{{- range (get $nsRole "extraSecretNames" | default list) }}
+{{- $secretNames = append $secretNames (toString .) }}
+{{- end }}
+- apiGroups: [""]
+  resources: ["secrets"]
+  resourceNames: {{ $secretNames | uniq | toJson }}
+  verbs: ["get"]
+- apiGroups: [""]
+  resources: ["configmaps"]
+  verbs: ["create", "update", "delete"]
+{{- $forbidden := list "pods" "podtemplates" "replicationcontrollers" "deployments" "replicasets" "statefulsets" "daemonsets" "jobs" "cronjobs" "roles" "rolebindings" "clusterroles" "clusterrolebindings" }}
+{{- /* Pod-creating resources of common operators: OpenShift, Argo, Tekton, Shipwright, KubeVirt. */}}
+{{- $forbidden = concat $forbidden (list "deploymentconfigs" "buildconfigs" "builds" "buildruns" "workflows" "cronworkflows" "rollouts" "taskruns" "pipelineruns" "virtualmachines" "virtualmachineinstances") }}
+{{- /* Subresources refused with any verb, by parent resource ("*" stands for any parent). */}}
+{{- $podAccess := list "exec" "attach" "portforward" "ephemeralcontainers" }}
+{{- $anyVerbSubresources := dict "pods" (concat $podAccess (list "proxy" "*")) "services" (list "proxy" "*") "serviceaccounts" (list "token" "*") "*" (concat $podAccess (list "proxy" "token" "*")) }}
+{{- $writeVerbs := list "create" "update" "patch" "delete" "deletecollection" "*" }}
+{{- $neverVerbs := list "escalate" "bind" "impersonate" }}
+{{- $extraRules := get $nsRole "extraRules" | default list }}
+{{- range $i, $rule := $extraRules }}
+{{- if not (kindIs "map" $rule) }}
+{{- fail (printf "rbac.namespaceRole.extraRules[%d] must be a Kubernetes PolicyRule (a map)" $i) }}
+{{- end }}
+{{- if hasKey $rule "nonResourceURLs" }}
+{{- fail (printf "rbac.namespaceRole.extraRules[%d]: nonResourceURLs are not valid in a Role" $i) }}
+{{- end }}
+{{- $verbs := get $rule "verbs" | default list }}
+{{- $writes := false }}
+{{- range $verbs }}
+{{- if has . $neverVerbs }}
+{{- fail (printf "rbac.namespaceRole.extraRules[%d]: the verb %q is not allowed" $i .) }}
+{{- end }}
+{{- if has . $writeVerbs }}
+{{- $writes = true }}
+{{- end }}
+{{- end }}
+{{- range (get $rule "resources" | default list) }}
+{{- $resource := lower (toString .) }}
+{{- $parts := splitList "/" $resource }}
+{{- $parent := first $parts }}
+{{- $sub := "" }}
+{{- if gt (len $parts) 1 }}
+{{- $sub = index $parts 1 }}
+{{- end }}
+{{- if eq $resource "*" }}
+{{- fail (printf "rbac.namespaceRole.extraRules[%d]: resource \"*\" is not allowed with any verb: it covers Secrets and the pods/exec, pods/attach, pods/portforward, pods/proxy, pods/ephemeralcontainers, services/proxy and serviceaccounts/token subresources" $i) }}
+{{- end }}
+{{- if eq $parent "secrets" }}
+{{- fail (printf "rbac.namespaceRole.extraRules[%d]: Secrets rules are not allowed (%q): list the Secret names in rbac.namespaceRole.extraSecretNames, which grants get on those names only" $i .) }}
+{{- end }}
+{{- if and $sub (has $sub (get $anyVerbSubresources $parent | default list)) }}
+{{- fail (printf "rbac.namespaceRole.extraRules[%d]: %q is not allowed with any verb: it would let the agent ServiceAccount run commands in, attach to, port-forward to, proxy to or add containers to pods, proxy to Services, or create ServiceAccount tokens" $i .) }}
+{{- end }}
+{{- end }}
+{{- if $writes }}
+{{- if has "*" (get $rule "apiGroups" | default list) }}
+{{- fail (printf "rbac.namespaceRole.extraRules[%d]: write or delete verbs on apiGroups \"*\" are not allowed" $i) }}
+{{- end }}
+{{- range (get $rule "resources" | default list) }}
+{{- $resource := lower (toString .) }}
+{{- $base := splitList "/" $resource | first }}
+{{- if or (eq $base "*") (has $base $forbidden) (hasSuffix "/scale" $resource) }}
+{{- fail (printf "rbac.namespaceRole.extraRules[%d]: %v on %q is not allowed: the agent ServiceAccount must not create, change or delete workloads or RBAC" $i $verbs .) }}
+{{- end }}
+{{- if hasSuffix "networkpolicies" $base }}
+{{- fail (printf "rbac.namespaceRole.extraRules[%d]: %v on %q is not allowed: the agent ServiceAccount must not create, change or delete NetworkPolicies" $i $verbs .) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if has "*" $verbs }}
+{{- fail (printf "rbac.namespaceRole.extraRules[%d]: the verb \"*\" is not allowed: it includes escalate, bind and impersonate; list the verbs the rule needs" $i) }}
+{{- end }}
+{{- end }}
+{{- with $extraRules }}
+{{ toYaml . }}
+{{- end }}
+{{- end -}}
+
+{{- /*
+controller.otelAgentServiceAccount: the otel-agent's ServiceAccount. A helper, not a values.yaml key,
+so `helm upgrade --reuse-values` from an older release renders it too.
+*/}}
+{{- define "controller.otelAgentServiceAccount" -}}
+nirmata-otel-agent
+{{- end -}}
+
+{{- /*
+  The networkPolicy.nirmata.cidrs default. It stands for the Nirmata SaaS address list, which is not
+  published yet; while the list holds it, no NetworkPolicy is rendered.
+*/}}
+{{- define "controller.networkPolicyPlaceholder" -}}
+PENDING-NIRMATA-SAAS-ADDRESSES
+{{- end -}}
+
+{{- /*
+  Whether the NetworkPolicy is rendered: "off" (networkPolicy.enabled is not set), "placeholder"
+  (enabled, but networkPolicy.nirmata.cidrs still holds the placeholder) or "on".
+*/}}
+{{- define "controller.networkPolicyState" -}}
+{{- $np := .Values.networkPolicy | default dict }}
+{{- $nirmata := $np.nirmata | default dict }}
+{{- if not $np.enabled }}off
+{{- else if and (kindIs "slice" ($nirmata.cidrs | default list)) (has (include "controller.networkPolicyPlaceholder" .) ($nirmata.cidrs | default list)) }}placeholder
+{{- else }}on
+{{- end }}
 {{- end -}}
