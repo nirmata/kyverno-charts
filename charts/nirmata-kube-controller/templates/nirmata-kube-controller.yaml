@@ -70,15 +70,44 @@ subjects:
   name: nirmata
   namespace: {{ .Values.namespace }}
 ---
+# Permissions of the nirmata ServiceAccount in the agent namespace, beyond the cluster-wide `view`
+# binding above. The kube-controller and Nirmata Control Hub (through the tunnel) act as this
+# ServiceAccount. The Role grants only what they use by default:
+# - get on the Secrets the controller reads at start-up: the ServiceAccount token Secret
+#   (nirmata-sa-secret), the API token Secret (apiTokenSecret) and nirmata-service-account-token;
+# - create, update and delete on ConfigMaps: the report cache shards (dynamic names), the labels in
+#   otel-agent-config and Control Hub's system-metadata-map.
+# rbac.namespaceRole.extraRules adds rules, for example for Control Hub's Terminal or Venafi features.
+#
+# The binding is not called nirmata:controller: that older RoleBinding bound the built-in `admin`
+# ClusterRole, and a RoleBinding's roleRef cannot be changed in place, so `helm upgrade` deletes the
+# old binding and creates this one.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: nirmata:controller-namespace
+  namespace: {{ .Values.namespace }}
+rules:
+- apiGroups: [""]
+  resources: ["secrets"]
+  resourceNames: {{ list "nirmata-sa-secret" (.Values.apiTokenSecret | default "nirmata-api-token") "nirmata-service-account-token" | uniq | toJson }}
+  verbs: ["get"]
+- apiGroups: [""]
+  resources: ["configmaps"]
+  verbs: ["create", "update", "delete"]
+{{- with (dig "namespaceRole" "extraRules" list (.Values.rbac | default dict)) }}
+{{ toYaml . }}
+{{- end }}
+---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
-  name: nirmata:controller
+  name: nirmata:controller-namespace
   namespace: {{ .Values.namespace }}
 roleRef:
   apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: admin
+  kind: Role
+  name: nirmata:controller-namespace
 subjects:
 - kind: ServiceAccount
   name: nirmata
@@ -549,9 +578,52 @@ metadata:
   annotations:
     nirmata.io/namespace: {{ .Values.namespace | quote }}
     nirmata.io/cluster-name: {{ .Values.cluster.name | quote }}
-    nirmata.io/helm: {{ $values := deepCopy .Values }}{{ if not (hasKey $values "features") }}{{ $_ := set $values "features" dict }}{{ end }}{{ if not (hasKey $values.features "policyExceptions") }}{{ $_ := set $values.features "policyExceptions" dict }}{{ end }}{{ if not (hasKey $values.features "policySets") }}{{ $_ := set $values.features "policySets" dict }}{{ end }}{{ $_ := set $values.features.policyExceptions "enabled" $peEnabled }}{{ $_ := set $values.features.policySets "enabled" $psEnabled }}{{ toJson $values | quote }}
+    {{- /* Read by Control Hub (cluster connector reconcile, policies service v1 API): only
+    features.<name>.enabled is used. Only these non-secret keys are written, and only with scalar
+    values (bool, string or null; names as strings or numbers): the chart values hold credentials (apiToken,
+    clusterOnboardingToken, serviceAccountToken, global.registryPassword, proxy URLs), and anyone
+    who can read the Deployment can read its annotations. */}}
+    {{- $scalar := list "bool" "string" "invalid" }}
+    {{- $helmFeatures := dict }}
+    {{- range $name, $f := $features }}
+    {{- if and (kindIs "map" $f) (hasKey $f "enabled") }}
+    {{- if has (kindOf (get $f "enabled")) $scalar }}
+    {{- $_ := set $helmFeatures $name (dict "enabled" (get $f "enabled")) }}
+    {{- end }}
+    {{- end }}
+    {{- end }}
+    {{- range $name, $on := dict "policyExceptions" $peEnabled "policySets" $psEnabled }}
+    {{- if has (kindOf $on) $scalar }}
+    {{- $_ := set $helmFeatures $name (dict "enabled" $on) }}
+    {{- else }}
+    {{- $_ := unset $helmFeatures $name }}
+    {{- end }}
+    {{- end }}
+    {{- $helmNamespace := .Values.namespace }}
+    {{- $helmClusterName := .Values.cluster.name | default "" }}
+    {{- if has (kindOf $helmClusterName) (list "int" "int64" "float64") }}
+    {{- $helmClusterName = toString $helmClusterName }}
+    {{- end }}
+    {{- $helmSummary := dict "features" $helmFeatures "namespace" (kindIs "string" $helmNamespace | ternary $helmNamespace "") "cluster" (dict "name" (kindIs "string" $helmClusterName | ternary $helmClusterName "")) }}
+    {{- if has (kindOf .Values.isNpmOnly) $scalar }}
+    {{- $_ := set $helmSummary "isNpmOnly" .Values.isNpmOnly }}
+    {{- end }}
+    {{- if has (kindOf .Values.readWriteMode) $scalar }}
+    {{- $_ := set $helmSummary "readWriteMode" .Values.readWriteMode }}
+    {{- end }}
+    nirmata.io/helm: {{ toJson $helmSummary | quote }}
 spec:
   replicas: 1
+  # Old ReplicaSets keep the annotations and pod template of their revision. 0 deletes them once a
+  # rollout completes; helm rollback does not need them.
+  {{- $revisionHistoryLimit := .Values.kubeController.revisionHistoryLimit }}
+  {{- if kindIs "invalid" $revisionHistoryLimit }}
+  {{- $revisionHistoryLimit = 0 }}
+  {{- end }}
+  {{- if or (not (has (kindOf $revisionHistoryLimit) (list "int" "int64" "float64"))) (lt (float64 $revisionHistoryLimit) 0.0) (gt (float64 $revisionHistoryLimit) 2147483647.0) (ne (float64 $revisionHistoryLimit) (float64 (int $revisionHistoryLimit))) }}
+  {{- fail (printf "kubeController.revisionHistoryLimit must be a whole number from 0 to 2147483647, got %v" $revisionHistoryLimit) }}
+  {{- end }}
+  revisionHistoryLimit: {{ int $revisionHistoryLimit }}
   # One tunnel per cluster: the old pod must disconnect before the new one connects.
   strategy:
     type: Recreate
@@ -645,9 +717,9 @@ spec:
           readOnly: true
         {{- end }}
       hostNetwork: false
-      {{- if .Values.global.createSecret }}
+      {{- with include "controller.imagePullSecretName" . }}
       imagePullSecrets:
-      - name: {{ default "nirmata-controller-registry-secret" .Values.global.imagePullSecretName }}
+      - name: {{ . }}
       {{- end }}
       securityContext:
         seccompProfile:
@@ -855,9 +927,9 @@ spec:
         configMap:
           name: {{ if .Values.kubeController.customCaConfigMap }}{{ .Values.kubeController.customCaConfigMap }}{{ else }}nirmata-ca-cert{{ end }}
       {{- end }}
-      {{- if .Values.global.createSecret }}
+      {{- with include "controller.imagePullSecretName" . }}
       imagePullSecrets:
-      - name: {{ default "nirmata-controller-registry-secret" .Values.global.imagePullSecretName }}
+      - name: {{ . }}
       {{- end }}
       {{- if .Values.otelAgent.nodeSelector }}
       nodeSelector:
