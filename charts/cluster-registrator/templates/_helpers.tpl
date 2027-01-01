@@ -61,6 +61,18 @@ Create the name of the service account to use
 {{- end }}
 {{- end }}
 
+{{/*
+Restart policy of the cluster-registrator Job pod. Jobs only accept Never and OnFailure,
+so anything else fails at render time instead of being rejected by the API server.
+*/}}
+{{- define "nirmata-cluster-registrator-chart.restartPolicy" -}}
+{{- $restartPolicy := .Values.registrator.restartPolicy | default "Never" -}}
+{{- if not (has $restartPolicy (list "Never" "OnFailure")) -}}
+{{- fail (printf "registrator.restartPolicy must be either 'Never' or 'OnFailure', got: '%v'" $restartPolicy) -}}
+{{- end -}}
+{{- $restartPolicy -}}
+{{- end }}
+
 {{- define "registrator.imagePullSecret" }}
 {{- printf "{\"auths\":{\"%s\":{\"auth\":\"%s\"}}}" .registryName (printf "%s:%s" .userName .password | b64enc) | b64enc }}
 {{- end }}
